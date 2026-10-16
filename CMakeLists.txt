@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.0.2)
-project(new_behavior_tree)
+project(new_behavior_tree_across_hole)
 
 ## Use C++17
 set(CMAKE_CXX_STANDARD 17)
@@ -26,6 +26,7 @@ find_package(catkin REQUIRED
         costmap_2d
         global_planner
         tf2_geometry_msgs
+        dx_map_server
 )
 
 

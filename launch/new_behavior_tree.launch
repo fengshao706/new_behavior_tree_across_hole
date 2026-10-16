@@ -3,12 +3,12 @@
     <arg name="local_planner_type" default="$(env PLANNER_TYPE)" doc="local planner type [pid, teb]"/>
     <arg name="enable_controller_manager" default="true"/>
 
-    <rosparam file="$(find new_behavior_tree)/config/sentry2.yaml" command="load" />
+    <rosparam file="$(find new_behavior_tree_across_hole)/config/sentry2.yaml" command="load" />
     <rosparam file="$(find rm_config)/config/rm_controllers/$(arg robot_type).yaml" command="load" />
 
-    <node pkg="new_behavior_tree" type="new_behavior_tree" name="new_behavior_tree" output="screen" required="false"
+    <node pkg="new_behavior_tree_across_hole" type="new_behavior_tree_across_hole" name="new_behavior_tree_across_hole" output="screen" required="false"
           respawn="false">
-        <param name="xml_file_path" type="string" value="$(find new_behavior_tree)/config/test.xml"/>
+        <param name="xml_file_path" type="string" value="$(find new_behavior_tree_across_hole)/config/test.xml"/>
         <param name="enable_controller_manager" type="bool" value="$(arg enable_controller_manager)"/>
     </node>
 

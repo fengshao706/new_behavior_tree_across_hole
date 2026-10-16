@@ -8,6 +8,7 @@
 #include <behaviortree_cpp/condition_node.h>
 #include <rm_common/decision/controller_manager.h>
 #include <angles/angles.h>
+#include <cmath>
 
 #include "behaviortree_cpp/action_node.h"
 #include "common/tools.h"
@@ -25,7 +26,8 @@ namespace chassis
 
     static BT::PortsList providedPorts()
     {
-      return { BT::InputPort<double>("slow_gyro_vel_scale") };
+      return { BT::InputPort<double>("slow_gyro_vel_scale"),
+                BT::InputPort<double>("slow_gyro_bias")};
     }
 
     BT::NodeStatus onStart() override
@@ -37,7 +39,9 @@ namespace chassis
         throw BT::RuntimeError("missing required input [slow_gyro_vel_scale]: ",
                                 msg.error() );
       }
-      slow_gyro_vel_scale = msg.value();
+      slow_gyro_vel_scale_ = msg.value();
+      slow_gyro_bias_ = getInput<double>("slow_gyro_bias").value();
+      start_time_ = ros::Time::now();
       return BT::NodeStatus::RUNNING;
     }
 
@@ -49,7 +53,11 @@ namespace chassis
       cmd_tools_.getSenders()->chassis_command_sender_->setMode(rm_msgs::ChassisCmd::RAW);
       cmd_tools_.getSenders()->chassis_command_sender_->getMsg()->command_source_frame = "base_link";
       ros::Time time = ros::Time::now();
-      cmd_tools_.getSenders()->vel_2d_command_sender_->setAngularZVel(slow_gyro_vel_scale);//在我给出的配置文件中设定底盘的旋转速度
+      const double t = (time - start_time_).toSec();
+      // const double vel_scale = slow_gyro_vel_scale *
+      //   (1.5 + kGyroSinAmpRatio * std::sin(2 * M_PI * t / kGyroSinPeriod));
+      double vel_scale = -slow_gyro_vel_scale_ * std::pow(std::abs(std::sin(2 * M_PI * t / kGyroSinPeriod)),5) + slow_gyro_bias_;
+      cmd_tools_.getSenders()->vel_2d_command_sender_->setAngularZVel(vel_scale);
       cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(time, true);
       cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(time);
       return BT::NodeStatus::RUNNING;
@@ -61,8 +69,12 @@ namespace chassis
       cmd_tools_.getSenders()->vel_2d_command_sender_->setZero();
     }
   private:
+    static constexpr double kGyroSinPeriod{3.0};
+
     tools::CmdTools & cmd_tools_;
-    double slow_gyro_vel_scale{};
+    double slow_gyro_vel_scale_{};
+    double slow_gyro_bias_{};
+    ros::Time start_time_{};
   };
 
   class AbnormalStillStopAllMotion : public BT::SyncActionNode
@@ -317,6 +329,7 @@ namespace chassis
     BT::NodeStatus onRunning() override
     {
       navigation_tools_.patrol(navigation_tools_.getPatrolPoint(target_area_name,false),5,false,false,true);
+      ROS_INFO_THROTTLE(0.5,"GotoReturnBloodArea");
       return BT::NodeStatus::RUNNING;
     }
 
@@ -804,7 +817,7 @@ namespace chassis
 
     static BT::PortsList providedPorts()
     {
-      return {BT::InputPort<double>("road_area_align_yaw"),
+      return { BT::InputPort<std::unordered_map<std::string, double>>("hole_line_yaws"),
                   BT::InputPort<double>("road_area_align_yaw_tolerance"),
                     BT::InputPort<double>("road_area_align_angular_vel"),
                       BT::InputPort<double>("road_area_align_timeout")};
@@ -812,6 +825,37 @@ namespace chassis
 
     BT::NodeStatus onStart() override
     {
+      std::unordered_map<std::string, double> hole_line_yaws;
+      if (!getInput<std::unordered_map<std::string, double>>("hole_line_yaws", hole_line_yaws))
+      {
+        ROS_ERROR("[BT] AlignToRoadAreaYaw can not read input [hole_line_yaws]");
+        return BT::NodeStatus::FAILURE;
+      }
+
+      const geometry_msgs::TransformStamped cur_in_map = tf_accessor_.getTfTransform(
+        perception::TfAccessor::FrameId::MAP, perception::TfAccessor::FrameId::BASE_LINK);
+      geometry_msgs::Point cur;
+      cur.x = cur_in_map.transform.translation.x;
+      cur.y = cur_in_map.transform.translation.y;
+      cur.z = cur_in_map.transform.translation.z;
+
+      bool hole_area_matched = false;
+      for (const auto& cur_area_name : navigation_tools_.determinePolygonsInWhich(cur))
+      {
+        const auto hole_line_yaw = hole_line_yaws.find(cur_area_name);
+        if (hole_line_yaw != hole_line_yaws.end())
+        {
+          target_yaw_ = hole_line_yaw->second;
+          hole_area_matched = true;
+          break;
+        }
+      }
+      if (!hole_area_matched)
+      {
+        ROS_WARN("[BT] AlignToRoadAreaYaw : current position matches no hole_line_yaw area, abort");
+        return BT::NodeStatus::FAILURE;
+      }
+
       align_start_time_ = ros::Time::now(); //记录本轮对准起始时刻，作为超时判定基准
       return BT::NodeStatus::RUNNING;
     }
@@ -820,10 +864,9 @@ namespace chassis
     {
       ROS_INFO_THROTTLE(0.5,"AlignToRoadAreaYaw");
       const double current_yaw = yawFromQuat(tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::MAP,perception::TfAccessor::FrameId::BASE_LINK).transform.rotation);
-      const double target_yaw = angles::normalize_angle(getInput<double>("road_area_align_yaw").value());
-      const double yaw_error = angles::shortest_angular_distance(current_yaw, target_yaw);
+      const double yaw_error = angles::shortest_angular_distance(current_yaw, target_yaw_);
       const ros::Time time = ros::Time::now();
-      ROS_INFO_THROTTLE(1.0, "[BT] road area yaw aligned target=%.3f current=%.3f err=%.3f", target_yaw,
+      ROS_INFO_THROTTLE(1.0, "[BT] road area yaw aligned target=%.3f current=%.3f err=%.3f", target_yaw_,
                           current_yaw, yaw_error);
 
       if (std::fabs(yaw_error) <= getInput<double>("road_area_align_yaw_tolerance").value()) //已经旋转到指定角度的情况
@@ -831,7 +874,7 @@ namespace chassis
         cmd_tools_.getSenders()->vel_2d_command_sender_->setZero();
         cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(time,true); //TODO : 需要测试参数应为true还是false，与功率限制有关
         cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(time);
-        ROS_INFO_THROTTLE(1.0, "[BT] road area yaw aligned target=%.3f current=%.3f err=%.3f", target_yaw,
+        ROS_INFO_THROTTLE(1.0, "[BT] road area yaw aligned target=%.3f current=%.3f err=%.3f", target_yaw_,
                           current_yaw, yaw_error);
         return BT::NodeStatus::SUCCESS;
       }
@@ -860,7 +903,7 @@ namespace chassis
       cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(time, true);
       cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(time);
       ROS_INFO_THROTTLE(0.5, "[BT] road area yaw aligning target=%.3f current=%.3f err=%.3f angular_z=%.3f",
-                        target_yaw, current_yaw, yaw_error, angular_z);
+                        target_yaw_, current_yaw, yaw_error, angular_z);
       return BT::NodeStatus::RUNNING;
     }
 
@@ -877,6 +920,162 @@ namespace chassis
     tools::NavigationTools &navigation_tools_;
     perception::TfAccessor &tf_accessor_;
     ros::Time align_start_time_; //本轮对准起始时刻，超时判定基准
+    double target_yaw_{0.0}; //onStart 时按当前所在区域从 hole_line_yaws 锁存的目标偏航角
+  };
+
+  class GotoAcrossHolePoint : public BT::StatefulActionNode
+  {
+  public:
+    GotoAcrossHolePoint(const std::string &name ,const BT::NodeConfig &config , tools::NavigationTools &navigation_tools ,tools::CmdTools &cmd_tools , perception::TfAccessor &tf_accessor) : BT::StatefulActionNode(name,config) , navigation_tools_(navigation_tools) , cmd_tools_(cmd_tools) , tf_accessor_(tf_accessor)
+    {
+
+    }
+
+    static BT::PortsList providedPorts()
+    {
+      return { BT::InputPort<std::unordered_map<std::string, std::pair<geometry_msgs::Point, geometry_msgs::Point>>>("hole_lines"),
+                  BT::InputPort<std::string>("hole_name"), //洞口名字
+                    BT::InputPort<bool>("is_forward_hole"), //正向过洞还是反向过洞
+                      BT::InputPort<bool>("is_first_stage"), //过洞第一阶段还是第二阶段
+                        BT::InputPort<std::string>("robot_color"), //机器人颜色
+                            BT::OutputPort<bool>("is_across_hole")}; //代表是否正在过洞，由GotoAcrossHolePoint给出，在到达第一个过洞点，未到达第二个过洞点时为true
+    }
+
+    BT::NodeStatus onStart() override
+    {
+      goal_sent_ = false;
+      std::unordered_map<std::string, std::pair<geometry_msgs::Point, geometry_msgs::Point>> hole_lines;
+      std::string hole_name;
+      std::string robot_color;
+      bool is_forward_hole;
+      bool is_first_stage;
+      if (!getInput<std::unordered_map<std::string, std::pair<geometry_msgs::Point, geometry_msgs::Point>>>("hole_lines", hole_lines) ||
+          !getInput<std::string>("hole_name", hole_name) ||
+          !getInput<bool>("is_forward_hole", is_forward_hole) ||
+          !getInput<bool>("is_first_stage", is_first_stage) ||
+          !getInput<std::string>("robot_color", robot_color))
+      {
+        ROS_ERROR("[BT] GotoAcrossHolePoint can not read input");
+        return BT::NodeStatus::FAILURE;
+      }
+      const auto hole_line = hole_lines.find(hole_name);
+      if (hole_line == hole_lines.end())
+      {
+        ROS_ERROR("[BT] GotoAcrossHolePoint : hole [%s] is not in hole_lines", hole_name.c_str());
+        return BT::NodeStatus::FAILURE;
+      }
+
+      const geometry_msgs::Point hole_point_red = hole_line->second.first;
+      const geometry_msgs::Point hole_point_blue = hole_line->second.second;
+      const bool own_is_blue = (robot_color == "blue");
+      const geometry_msgs::Point own_side_point = own_is_blue ? hole_point_blue : hole_point_red;
+      const geometry_msgs::Point enemy_side_point = own_is_blue ? hole_point_red : hole_point_blue;
+      const geometry_msgs::Point target_point = is_forward_hole
+        ? (is_first_stage ? own_side_point : enemy_side_point)
+        : (is_first_stage ? enemy_side_point : own_side_point);
+
+      const double hole_yaw = std::atan2(hole_point_blue.y - hole_point_red.y,
+                                         hole_point_blue.x - hole_point_red.x);
+      target_pose_.header.frame_id = "map";
+      target_pose_.header.stamp = ros::Time::now();
+      target_pose_.pose.position = target_point;
+      tf2::Quaternion quaternion;
+      quaternion.setRPY(0.0, 0.0, hole_yaw);
+      target_pose_.pose.orientation = tf2::toMsg(quaternion);
+
+      ROS_INFO("[BT] GotoAcrossHolePoint hole=%s forward=%d first_stage=%d target=(%.3f, %.3f)",
+               hole_name.c_str(), static_cast<int>(is_forward_hole), static_cast<int>(is_first_stage),
+               target_point.x, target_point.y);
+      return onRunning();
+    }
+
+    BT::NodeStatus onRunning() override
+    {
+      bool is_first_stage;
+      if (!getInput<bool>("is_first_stage",is_first_stage))
+      {
+        ROS_ERROR("[BT] GotoAcrossHolePoint can not read input [is_first_stage]");
+        return BT::NodeStatus::FAILURE;
+      }
+
+      if (is_first_stage == false)
+      {
+        setOutput<bool>("is_across_hole",true);
+      }
+
+      geometry_msgs::TransformStamped cur_in_map;
+      try
+      {
+        cur_in_map = tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::MAP,
+                                                 perception::TfAccessor::FrameId::BASE_LINK);
+      }
+      catch (tf2::TransformException& ex)
+      {
+        ROS_WARN("[BT] GotoAcrossHolePoint can not get current pose: %s", ex.what());
+        return BT::NodeStatus::RUNNING;
+      }
+
+      const double distance_to_target =
+        std::hypot(cur_in_map.transform.translation.x - target_pose_.pose.position.x,
+                   cur_in_map.transform.translation.y - target_pose_.pose.position.y);
+      const bool distance_reached = (distance_to_target < kReachTolerance);
+      const bool mbf_reached = (navigation_tools_.getMbfClient()->getState() ==
+                                actionlib::SimpleClientGoalState::SUCCEEDED);
+      ROS_INFO("distance to target is %lf",distance_to_target);
+      ROS_INFO("cur x is : %lf , cur y is : %lf , stamp_age = %.3f , frame = %s -> %s , stamp = %.3f",
+               cur_in_map.transform.translation.x, cur_in_map.transform.translation.y,
+               (ros::Time::now() - cur_in_map.header.stamp).toSec(), cur_in_map.header.frame_id.c_str(),
+               cur_in_map.child_frame_id.c_str(), cur_in_map.header.stamp.toSec());
+      ROS_INFO("tar x is : %lf , tar y is : %lf",target_pose_.pose.position.x,target_pose_.pose.position.y);
+      if (distance_reached || mbf_reached)
+      {
+        navigation_tools_.getMbfClient()->cancelGoal();
+        navigation_tools_.resetPatrolState();
+        ROS_INFO("-------------------FIRST POINT SUCCESS----------------- distance=%.3f mbf_reached=%d",
+                 distance_to_target, static_cast<int>(mbf_reached));
+
+        if (is_first_stage == true)
+        {
+          setOutput<bool>("is_across_hole",true);
+        }
+        if (is_first_stage == false)
+        {
+          setOutput<bool>("is_across_hole",false);
+        }
+        return BT::NodeStatus::SUCCESS;
+      }
+
+      if (!goal_sent_)
+      {
+        ROS_INFO("goal_sent");
+        navigation_tools_.resetPatrolState();
+        navigation_tools_.patrol(target_pose_, 5.0, false, false, false);
+        goal_sent_ = true;
+        return BT::NodeStatus::RUNNING;
+      }
+
+      navigation_tools_.patrol(target_pose_, 5.0, false, false, false);
+
+      return BT::NodeStatus::RUNNING;
+    }
+
+    void onHalted() override
+    {
+      navigation_tools_.getMbfClient()->cancelGoal();
+      navigation_tools_.resetPatrolState();
+      cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(false);
+      cmd_tools_.setZippedPitchHold(false, 0.0);
+      setOutput<bool>("is_first_stage",true);
+    }
+
+  private:
+    static constexpr double kReachTolerance{0.1};
+
+    bool goal_sent_{false};
+    tools::NavigationTools &navigation_tools_;
+    geometry_msgs::PoseStamped target_pose_;
+    tools::CmdTools &cmd_tools_;
+    perception::TfAccessor &tf_accessor_;
   };
 
 }

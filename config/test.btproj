@@ -4,7 +4,7 @@
     <!-- Description of Node Models (used by Groot) -->
     <TreeNodesModel>
         <Action ID="AlignToRoadAreaYaw" editable="true">
-            <input_port name="road_area_align_yaw" default="{road_area_align_yaw}" type="double"/>
+            <input_port name="hole_line_yaws" default="{hole_line_yaws}" type="std::unordered_map&lt;std::string, double&gt;"/>
             <input_port name="road_area_align_yaw_tolerance" default="{road_area_align_yaw_tolerance}" type="double"/>
             <input_port name="road_area_align_angular_vel" default="{road_area_align_angular_vel}" type="double"/>
             <input_port name="road_area_align_timeout" default="{road_area_align_timeout}" type="double"/>
@@ -12,6 +12,15 @@
         <Action ID="ChaseEnemy" editable="true"/>
         <Action ID="ChassisSlowGyro" editable="true">
             <input_port name="slow_gyro_vel_scale" type="double"/>
+            <input_port name="slow_gyro_bias" type="double"/>
+        </Action>
+        <Action ID="GotoAcrossHolePoint" editable="true">
+            <input_port name="hole_lines" default="{hole_lines}" type="std::unordered_map&lt;std::string, std::pair&lt;geometry_msgs::Point, geometry_msgs::Point&gt;&gt;"/>
+            <input_port name="hole_name" default="{hole_name}" type="std::string"/>
+            <input_port name="is_forward_hole" default="{is_forward_hole}" type="bool"/>
+            <input_port name="is_first_stage" type="bool"/>
+            <input_port name="robot_color" default="{robot_color}" type="std::string"/>
+            <output_port name="is_across_hole" default="{is_across_hole}" type="bool"/>
         </Action>
         <Action ID="GotoBaseDefenceArea" editable="true">
             <input_port name="robot_color" default="{robot_color}" type="std::string"/>
@@ -42,11 +51,17 @@
         <Condition ID="IsGameInBattle" editable="true"/>
         <Condition ID="IsHeroInTrapezoid" editable="true"/>
         <Condition ID="IsNeedInverseGimbal" editable="true">
-            <input_port name="default_aim_rank" default="{default_aim_rank}" type="std::vector&lt;int&gt;"/>
+            <input_port name="aim_priority" default="{aim_priority}" type="std::vector&lt;uint8_t&gt;"/>
         </Condition>
         <Condition ID="IsOutpostAlive" editable="true"/>
         <Condition ID="IsOwnFortressBeenCap" editable="true">
             <input_port name="capture_status" type="int"/>
+        </Condition>
+        <Condition ID="IsPassingHole" editable="true">
+            <input_port name="robot_color" default="{robot_color}" type="std::string"/>
+            <output_port name="hole_name" default="{hole_name}" type="std::string"/>
+            <output_port name="is_forward_hole" default="{is_forward_hole}" type="bool"/>
+            <input_port name="is_across_hole" default="{is_across_hole}" type="bool"/>
         </Condition>
         <Condition ID="IsRefereeOnline" editable="true"/>
         <Condition ID="IsRemoteControlTurnOn" editable="true"/>
@@ -90,8 +105,8 @@
         <Control ID="ReactiveIfThenElse" editable="true"/>
         <Action ID="RelieveWeakState" editable="true">
             <input_port name="need_supply" default="{need_supply}" type="bool"/>
-            <output_port name="chassis_mode" default="{chassis_mode}" type="int"/>
             <output_port name="need_supply_output" default="{need_supply}" type="bool"/>
+            <input_port name="robot_color" default="{robot_color}" type="std::string"/>
         </Action>
         <Action ID="RemoteControlTurnOff" editable="true"/>
         <Action ID="ReviveIfDead" editable="true">
@@ -104,6 +119,9 @@
         <Decorator ID="RunForSeconds" editable="true">
             <input_port name="seconds" type="double"/>
         </Decorator>
+        <Action ID="SetBasePitchZipped" editable="true">
+            <input_port name="zipped" type="bool"/>
+        </Action>
         <Action ID="SetChassisMode" editable="true">
             <input_port name="input_chassis_mode_id" type="int"/>
             <output_port name="chassis_mode" default="{chassis_mode}" type="int"/>
@@ -143,6 +161,7 @@
         <Action ID="UpdateEnemyInvincibleState" editable="true">
             <output_port name="enemy_invincible_table" default="{enemy_invincible_table}" type="types::EnemyInvincibleTable"/>
         </Action>
+        <Action ID="UpdatePowerState" editable="true"/>
         <Action ID="VisionCalibrate" editable="true"/>
         <Action ID="YawSlowRound" editable="true">
             <input_port name="yaw_vel" type="double"/>
@@ -153,5 +172,9 @@
             <input_port name="pitch_max" type="double"/>
             <input_port name="breach_thresholds" type="double"/>
         </Action>
+        <SubTree ID="acrossHole" editable="true">
+            <input_port name="hole_name" type="std::string"/>
+            <input_port name="is_forward_hole" type="bool"/>
+        </SubTree>
     </TreeNodesModel>
 </root>

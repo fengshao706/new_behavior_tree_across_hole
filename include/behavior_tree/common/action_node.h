@@ -246,14 +246,16 @@ public:
       controller_tools_.startMainController();
       // idle 状态下不启动云台控制器，防止云台因 traj 初始值导致异常旋转
       controller_tools_.getControllerManager()->stopControllers(
-          { "controllers/gimbal_controller", "controllers/base_gimbal_controller" });
+          { "controllers/gimbal_controller"});
     }
     //视觉校准
-    planner_tools_.setGyroSpeed(0);//当前参数文件为0
+    //planner_tools_.setGyroSpeed(0);//当前参数文件为0
     cmd_tools_.getSenders()->chassis_command_sender_->power_limit_->updateState(rm_common::PowerLimit::NORMAL);
     cmd_tools_.getSenders()->chassis_command_sender_->setMode(rm_msgs::ChassisCmd::RAW);
     cmd_tools_.getSenders()->chassis_command_sender_->getMsg()->command_source_frame = "base_link";
     cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(ros::Time::now(), false);
+    cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(true);
+    cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
     rm_msgs::ManualToReferee manual_to_referee;
     manual_to_referee.stamp = ros::Time::now();
     manual_to_referee.power_limit_state = cmd_tools_.getSenders()->chassis_command_sender_->power_limit_->getState();
@@ -341,9 +343,9 @@ private:
 class ReviveIfDead : public BT::SyncActionNode
   {
   public:
-    ReviveIfDead(const std::string& name, const BT::NodeConfiguration& config, tools::CmdTools &cmd_tools ,perception::Subscriber &subscriber ,
+    ReviveIfDead(const std::string& name, const BT::NodeConfiguration& config, tools::CmdTools &cmd_tools ,perception::Subscriber &subscriber , perception::Publisher &publisher,
                    tools::NavigationTools &navigation_tools , tools::ControllerTools &controller_tools)
-      : BT::SyncActionNode(name, config),cmd_tools_(cmd_tools), subscriber_(subscriber)  , navigation_tools_(navigation_tools) , controller_tools_(controller_tools) {}
+      : BT::SyncActionNode(name, config),cmd_tools_(cmd_tools), subscriber_(subscriber), publisher_(publisher) , navigation_tools_(navigation_tools) , controller_tools_(controller_tools) {}
 
     static BT::PortsList providedPorts()
     {
@@ -366,6 +368,7 @@ class ReviveIfDead : public BT::SyncActionNode
         controller_tools_.stopMainController();
         is_dead_=true;  // 若血量为零则判定为死亡
         revival_time_ = ros::Time(0.);                    // 等待检测到复活瞬间后重新计时
+        publisher_.getPublishMsgs()->sentry_cmd.confirm_respawn = true;
         setOutput("confirm_respawn",true); // 挂到共享 sentry_cmd，等待后续统一发布
         setOutput("need_supply",true);  // 死亡后复活是残血，表明复活后需要回家补血
         navigation_tools_.getMbfClient()->cancelGoal();  // 在机器人"死亡"或复活时，取消之前设定的目标，以防止机器人执行与当前状态不一致的动作例如继续追击等等
@@ -399,6 +402,7 @@ class ReviveIfDead : public BT::SyncActionNode
   private:
     tools::CmdTools &cmd_tools_;
     perception::Subscriber &subscriber_;
+    perception::Publisher &publisher_;
     bool is_dead_{ false };
     ros::Time revival_time_{ 0. };
     tools::NavigationTools &navigation_tools_;
@@ -408,7 +412,7 @@ class ReviveIfDead : public BT::SyncActionNode
 class RelieveWeakState : public BT::StatefulActionNode
 {
 public:
-  RelieveWeakState(const std::string& name , const BT::NodeConfig &config , perception::Subscriber &subscriber) : StatefulActionNode(name , config) , subscriber_(subscriber)
+  RelieveWeakState(const std::string& name , const BT::NodeConfig &config , perception::Subscriber &subscriber , tools::NavigationTools &navigation_tools) : StatefulActionNode(name , config) , subscriber_(subscriber) , navigation_tools_(navigation_tools)
   {
 
   }
@@ -417,15 +421,21 @@ public:
   {
     return {BT::InputPort<bool>("need_supply"),
                   BT::OutputPort<bool>("need_supply_output"),
-              BT::OutputPort<int>("chassis_mode")};
+                  BT::InputPort<std::string>("robot_color")};
   }
 
   BT::NodeStatus onStart() override
   {
     bool need_supply;
+    std::string robot_color;
     getInput<bool>("need_supply",need_supply);
+    getInput<std::string>("robot_color",robot_color);
+
+    std::string target_area_name = robot_color + "_supply_area";
+
     if (need_supply == true)
     {
+      navigation_tools_.patrol(navigation_tools_.getPatrolPoint(target_area_name,true),5.0,false,false,true);
       return BT::NodeStatus::RUNNING;
     }else
     {
@@ -441,7 +451,7 @@ public:
       return BT::NodeStatus::SUCCESS;
     }else
     {
-      setOutput("chassis_mode",7);
+
       return BT::NodeStatus::RUNNING;
     }
   }
@@ -452,6 +462,7 @@ public:
   }
 private:
   perception::Subscriber &subscriber_;
+  tools::NavigationTools &navigation_tools_;
 };
 
 class SetControlModes : public BT::SyncActionNode
@@ -695,7 +706,15 @@ class UpdateAimPriority : public BT::SyncActionNode
 
       //----------获取目标在map坐标系下的坐标------------
       geometry_msgs::TransformStamped camera_optical_frame2map;
-      camera_optical_frame2map = tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::MAP,perception::TfAccessor::FrameId::CAMERA_OPTICAL_FRAME);
+      try
+      {
+        camera_optical_frame2map = tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::MAP,perception::TfAccessor::FrameId::CAMERA_OPTICAL_FRAME);
+      }
+      catch (tf2::TransformException& ex)
+      {
+        ROS_WARN_THROTTLE(0.5, "[BT] UpdateAimPriority can not get [camera_optical_frame]->[map] tf, skip detections: %s", ex.what());
+        return BT::NodeStatus::SUCCESS;
+      }
       for (auto& detection : subscriber_.msgGetter<rm_msgs::TargetDetectionArray>(perception::Subscriber::TopicId::FRONT_CAMERA_DETECTION_DATA).message.detections)
 
       {
@@ -711,7 +730,7 @@ class UpdateAimPriority : public BT::SyncActionNode
         enemy_position.x = target_at_map.transform.translation.x;
         enemy_position.y = target_at_map.transform.translation.y;
         enemy_position.z = target_at_map.transform.translation.z;
-        std::string enemy_in_area = navigation_tools_.determinePolygonInWhich(enemy_position);
+        std::unordered_set<std::string> enemy_in_area = navigation_tools_.determinePolygonsInWhich(enemy_position);
 
         if (detection.id > 0 && detection.id <=8)
         {
@@ -735,17 +754,17 @@ class UpdateAimPriority : public BT::SyncActionNode
           }
 
           //----------判断目标所处的区域并动态调整优先级------------
-          if (enemy_in_area == robot_color+"_fortress_area")//目标位于自家堡垒区,将优先级开到最高
+          if (enemy_in_area.count(robot_color+"_fortress_area") != 0)//目标位于自家堡垒区,将优先级开到最高
           {
             aim_priority[detection.id-1] = 5; //数组下标需要将实际id减去1
           }
 
-          if (enemy_in_area == enemy_color+"_fortress_area")//目标位于敌方堡垒区，将优先级开到最低
+          if (enemy_in_area.count(enemy_color+"_fortress_area") != 0)//目标位于敌方堡垒区，将优先级开到最低
           {
             aim_priority[detection.id-1] = 1; //数组下标需要将实际id减去1
           }
 
-          if (detection.id == 2 && enemy_in_area == enemy_color+"_engineer_invincible_area")//目标是工程的情况
+          if (detection.id == 2 && enemy_in_area.count(enemy_color+"_engineer_invincible_area") != 0)//目标是工程的情况
           {
             aim_priority[detection.id-1] = 0; //工程在无敌区不打
           }
@@ -829,8 +848,8 @@ public:
     cur.x = cur_in_map.transform.translation.x;
     cur.y = cur_in_map.transform.translation.y;
     cur.z = cur_in_map.transform.translation.z;
-    ctx->is_in_road_area = navigation_tools_.determinePolygonInWhich(cur)
-                           == blackboard_.get<std::string>("road_area_name");
+    ctx->is_in_road_area = navigation_tools_.determinePolygonsInWhich(cur)
+                           .count(blackboard_.get<std::string>("road_area_name")) != 0;
 
     posture_manager_.update();
     return BT::NodeStatus::SUCCESS;
@@ -842,6 +861,31 @@ private:
   perception::TfAccessor &tf_accessor_;
   tools::NavigationTools &navigation_tools_;
   BT::Blackboard &blackboard_;
+};
+
+class UpdatePowerState : public BT::SyncActionNode
+{
+public:
+  UpdatePowerState(const std::string &name , const BT::NodeConfig &config , tools::CmdTools &cmd_tools , perception::Subscriber &subscriber) : SyncActionNode(name , config) , cmd_tools_(cmd_tools) , subscriber_(subscriber)
+  {
+
+  }
+
+  BT::NodeStatus tick() override
+  {
+    rm_msgs::PowerHeatData power_heat_data = subscriber_.msgGetter<rm_msgs::PowerHeatData>(perception::Subscriber::TopicId::POWER_HEAT_DATA).message;
+    rm_msgs::GameRobotStatus game_robot_status = subscriber_.msgGetter<rm_msgs::GameRobotStatus>(perception::Subscriber::TopicId::GAME_ROBOT_STATUS).message;
+    rm_msgs::SuperPowerCanData super_power_can_data = subscriber_.msgGetter<rm_msgs::SuperPowerCanData>(perception::Subscriber::TopicId::SUPER_POWER_CAN_DATA).message;
+    cmd_tools_.getSenders()->chassis_command_sender_->updatePowerHeatData(power_heat_data);
+    cmd_tools_.getSenders()->chassis_command_sender_->updateGameRobotStatus(game_robot_status);
+    cmd_tools_.getSenders()->chassis_command_sender_->updateCapacityData(super_power_can_data);
+    cmd_tools_.getSenders()->chassis_command_sender_->updateRefereeStatus(ros::Time::now() - game_robot_status.stamp < ros::Duration(5));
+    return BT::NodeStatus::SUCCESS;
+  }
+
+private:
+  tools::CmdTools &cmd_tools_;
+  perception::Subscriber &subscriber_;
 };
 
 #endif //NEW_BEHAVIOR_TREE_ACTION_NODE_H

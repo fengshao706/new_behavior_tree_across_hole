@@ -305,6 +305,56 @@ namespace gimbal
     ros::Time record_aim_time_ = ros::Time::now();
     tools::GimbalTools &gimbal_tools_;
   };
+
+  class SetBasePitchZipped : public BT::StatefulActionNode
+  {
+  public:
+    SetBasePitchZipped(const std::string &name , const BT::NodeConfig &config , tools::CmdTools &cmd_tools , perception::TfAccessor &tf_accessor) : StatefulActionNode(name , config) , cmd_tools_(cmd_tools) , tf_accessor_(tf_accessor)
+    {
+
+    }
+
+    static BT::PortsList providedPorts()
+    {
+      return {BT::InputPort<bool>("zipped")};
+    }
+
+    BT::NodeStatus onStart() override
+    {
+      return BT::NodeStatus::RUNNING;
+    }
+
+    BT::NodeStatus onRunning() override
+    {
+      zipped_ = getInput<bool>("zipped").value();
+      cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(zipped_);
+      cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
+
+      double current_yaw = 0.0;
+      try
+      {
+        current_yaw = yawFromQuat(tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::ODOM,
+                                                              perception::TfAccessor::FrameId::YAW).transform.rotation);
+      }
+      catch (tf2::TransformException& ex)
+      {
+        ROS_WARN_THROTTLE(0.5, "[BT] SetBasePitchZipped can not get yaw frame: %s", ex.what());
+      }
+      cmd_tools_.setZippedPitchHold(zipped_, current_yaw);
+      return BT::NodeStatus::RUNNING;
+    }
+
+    void onHalted() override
+    {
+      cmd_tools_.getSenders()->base_pitch_command_sender_->setZero();
+      cmd_tools_.setZippedPitchHold(false, 0.0);
+    }
+
+  private:
+    tools::CmdTools &cmd_tools_;
+    perception::TfAccessor &tf_accessor_;
+    bool zipped_{true};
+  };
 }
 
 

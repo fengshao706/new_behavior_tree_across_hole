@@ -196,7 +196,7 @@
 | `NavigationTools` | `tools` | MBF 导航客户端，支持顺序/随机巡逻、追击、导航状态管理 |
 | `ControllerTools` | `tools` | ros_control 控制器生命周期管理（启动/停止/校准） |
 | `GimbalTools` | `tools` | 云台控制逻辑：yaw/pitch 扫描、pitch 摆动方向、地图坐标指向、跟踪模式等 |
-| 自由函数 | `tools` | `getZonesPosition()` 获取区域导航点，`isPointInPolygon()` 点-多边形测试，`determinePolygonInWhich()` 确定点所在区域 |
+| 自由函数 | `tools` | `getZonesPosition()` 获取区域导航点，`isPointInPolygon()` 点-多边形测试，`determinePolygonsInWhich()` 返回点所在的全部区域 |
 
 ### common/types.h
 

@@ -61,7 +61,7 @@ namespace invincible_detection
     };
 
     /**@brief 构造：注入区域判定、坐标转换与数据源。
-     *@param navigation_tools 区域判定（determinePolygonInWhich）
+     *@param navigation_tools 区域判定（determinePolygonsInWhich）
      *@param mini_map_tools 坐标转换（小地图系 → map 系）
      *@param tf_accessor 坐标转换（track 相机系 → map 系）
      *@param subscriber 订阅器（track / 雷达位置消息源）
@@ -209,13 +209,13 @@ namespace invincible_detection
 
       // 敌方补给区：任何角色落入 enemy_supply_area -> REGION_INVINCIBLE。
       const std::string supply_area = enemy_color + "_supply_area";
-      if (enemy_pos.valid && navigation_tools_.determinePolygonInWhich(enemy_pos.pos) == supply_area)
+      if (enemy_pos.valid && navigation_tools_.determinePolygonsInWhich(enemy_pos.pos).count(supply_area) != 0)
         result.state = EnemyInvincibleState::REGION_INVINCIBLE;
 
         // 工程交换区：仅工程机器人在 enemy_engineer_invincible_area -> REGION_INVINCIBLE。
       else if (robot_index == 2 && enemy_pos.valid)
       {
-        if (navigation_tools_.determinePolygonInWhich(enemy_pos.pos) == enemy_color + "_engineer_invincible_area")
+        if (navigation_tools_.determinePolygonsInWhich(enemy_pos.pos).count(enemy_color + "_engineer_invincible_area") != 0)
         {
           result.state = EnemyInvincibleState::REGION_INVINCIBLE;
         }

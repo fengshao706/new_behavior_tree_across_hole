@@ -126,6 +126,13 @@ namespace register_node
         return std::make_unique<chassis::AlignToRoadAreaYaw>(name, config, cmd_tools, navigation_tools, tf_accessor);
       });
 
+    factory.registerBuilder<chassis::GotoAcrossHolePoint>(
+      "GotoAcrossHolePoint",
+      [&navigation_tools , &cmd_tools , &tf_accessor](const std::string& name, const BT::NodeConfig& config)
+      {
+        return std::make_unique<chassis::GotoAcrossHolePoint>(name, config, navigation_tools , cmd_tools , tf_accessor);
+      });
+
     factory.registerBuilder<chassis::GetKeyboardCommand>(
       "GetKeyboardCommand",
       [&subscriber](const std::string& name, const BT::NodeConfig& config)
@@ -153,11 +160,11 @@ namespace register_node
 
     factory.registerBuilder<ReviveIfDead>(
       "ReviveIfDead",
-      [&cmd_tools, &subscriber, &navigation_tools, &controller_tools](
+      [&cmd_tools, &subscriber,&publisher, &navigation_tools, &controller_tools](
       const std::string& name, const BT::NodeConfig& config)
       {
         return std::make_unique<ReviveIfDead>(
-          name, config, cmd_tools, subscriber, navigation_tools, controller_tools);
+          name, config, cmd_tools, subscriber,publisher, navigation_tools, controller_tools);
       });
 
     // ==================== 1. 仅依赖黑板的云台控制节点 ====================
@@ -168,6 +175,14 @@ namespace register_node
       {
         return std::make_unique<gimbal::SetGimbalMode>(name, config);
       });
+
+    factory.registerBuilder<gimbal::SetBasePitchZipped>(
+      "SetBasePitchZipped",
+      [&cmd_tools, &tf_accessor](const std::string& name, const BT::NodeConfig& config)
+      {
+        return std::make_unique<gimbal::SetBasePitchZipped>(name, config, cmd_tools, tf_accessor);
+      });
+
 
     // ==================== 2. 依赖 gimbal_tools 的扫描/控制节点 ====================
 
@@ -371,6 +386,13 @@ namespace register_node
         return std::make_unique<condition_node::IsRemoteControlTurnOn>(name, config, subscriber, controller_tools);
       });
 
+    factory.registerBuilder<condition_node::IsPassingHole>(
+      "IsPassingHole",
+      [&navigation_tools , &subscriber](const std::string& name, const BT::NodeConfig& config)
+      {
+        return std::make_unique<condition_node::IsPassingHole>(name, config, navigation_tools, subscriber);
+      });
+
     // ==================== 2. 依赖黑板的条件节点 ====================
 
     factory.registerBuilder<condition_node::CheckGimbalMode>(
@@ -496,9 +518,9 @@ namespace register_node
 
     factory.registerBuilder<RelieveWeakState>(
       "RelieveWeakState",
-      [&subscriber](const std::string& name, const BT::NodeConfig& config)
+      [&subscriber , &navigation_tools](const std::string& name, const BT::NodeConfig& config)
       {
-        return std::make_unique<RelieveWeakState>(name, config,subscriber);
+        return std::make_unique<RelieveWeakState>(name, config,subscriber,navigation_tools);
       });
 
     factory.registerBuilder<condition_node::IsHeroInTrapezoid>(
@@ -524,9 +546,9 @@ namespace register_node
 
     factory.registerBuilder<manual::ManualSendGimbalCmd>(
       "ManualSendGimbalCmd",
-      [&cmd_tools,&subscriber](const std::string& name, const BT::NodeConfig& config)
+      [&cmd_tools,&subscriber ,&tf_accessor](const std::string& name, const BT::NodeConfig& config)
       {
-        return std::make_unique<manual::ManualSendGimbalCmd>(name, config,cmd_tools,subscriber);
+        return std::make_unique<manual::ManualSendGimbalCmd>(name, config,cmd_tools,subscriber,tf_accessor);
       });
 
     factory.registerBuilder<manual::ManualSendShooterCmd>(
@@ -599,13 +621,6 @@ namespace register_node
         return std::make_unique<condition_node::IsAllowChase>(name, config,navigation_tools,mini_map_tools,subscriber,tf_accessor,enemy_hp_state_tracker);
       });
 
-    factory.registerBuilder<UpdateEnemyInvincibleState>(
-      "UpdateEnemyHpState",
-      [&subscriber,&enemy_hp_state_tracker](const std::string& name, const BT::NodeConfig& config)
-      {
-        return std::make_unique<UpdateEnemyInvincibleState>(name, config,enemy_hp_state_tracker,subscriber);
-      });
-
     factory.registerBuilder<UpdatePostureState>(
       "UpdatePostureState",
       [&posture_manager, &subscriber, &tf_accessor, &navigation_tools](
@@ -613,6 +628,13 @@ namespace register_node
       {
         return std::make_unique<UpdatePostureState>(
           name, config, posture_manager, subscriber, tf_accessor, navigation_tools, *config.blackboard);
+      });
+
+    factory.registerBuilder<UpdatePowerState>(
+      "UpdatePowerState",
+      [&cmd_tools, &subscriber](const std::string& name, const BT::NodeConfig& config)
+      {
+        return std::make_unique<UpdatePowerState>(name, config, cmd_tools, subscriber);
       });
 
     factory.registerBuilder<UpdateEnemyInvincibleState>(

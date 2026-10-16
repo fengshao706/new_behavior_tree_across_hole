@@ -32,6 +32,27 @@ std::string get_current_time_string() {
   return ss.str();
 }
 
+ros::Subscriber setupRvizNavGoalForwarder(ros::NodeHandle& nh,
+                                          tools::NavigationTools& navigation_tools)
+{
+  return nh.subscribe<geometry_msgs::PoseStamped>(
+    "/move_base_simple/goal", 1,
+    [&navigation_tools](const geometry_msgs::PoseStamped::ConstPtr& msg) {
+      auto* mbf_client = navigation_tools.getMbfClient();
+      if (!mbf_client || !mbf_client->isServerConnected())
+      {
+        ROS_WARN_THROTTLE(1.0, "RvizNavGoal: mbf server not connected, goal dropped");
+        return;
+      }
+      mbf_client->cancelGoal();
+      mbf_msgs::MoveBaseGoal goal;
+      goal.target_pose = *msg;
+      mbf_client->sendGoal(goal);
+      ROS_INFO("RvizNavGoal: forwarded to mbf (%.2f, %.2f)",
+               msg->pose.position.x, msg->pose.position.y);
+    });
+}
+
 int main(int argc,char * argv[])
 {
   ros::init(argc,argv,"rm_behavior_tree");
@@ -53,7 +74,9 @@ int main(int argc,char * argv[])
   tools::MiniMapTools mini_map_tools(*blackboard , publisher , subscriber);
   perception::TfAccessor tf_accessor(bt_nh,subscriber);
   tools::GimbalTools gimbal_tools(tf_accessor,cmd_tools,bt_nh);
-  tools::NavigationTools navigation_tools(*blackboard ,subscriber,tf_accessor,cmd_tools,planner_tools);
+  tools::NavigationTools navigation_tools(*blackboard ,subscriber,tf_accessor,cmd_tools,planner_tools,bt_nh);
+
+  auto nav_goal_sub = setupRvizNavGoalForwarder(nh, navigation_tools);
 
   posture::PostureManager posture_manager(bt_nh,*blackboard,publisher);
   invincible_detection::EnemyInvincibilityManager enemy_invincibility_manager(navigation_tools , mini_map_tools , tf_accessor , subscriber , blackboard->get<std::string>("robot_color"));
@@ -77,6 +100,7 @@ int main(int argc,char * argv[])
 
   BT::Tree tree = factory.createTreeFromFile(xml_path,blackboard);
   BT::ReactiveSequence::EnableException(false);
+  BT::ReactiveFallback::EnableException(false);
 
   BT::FileLogger2 logger2(tree,log_path);
 
@@ -113,7 +137,7 @@ int main(int argc,char * argv[])
     }
 
     test += 1;
-    if (test >= 500)
+    if (test >= 1500)
     {
       ROS_INFO("---------complete a circle------------");
       test = 0;

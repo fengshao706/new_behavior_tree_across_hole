@@ -17,12 +17,24 @@ namespace tools
     senders_->gimbal_command_sender_ = std::make_unique<rm_common::GimbalCommandSender>(gimbal_nh);
     ros::NodeHandle shooter_nh(nh, "switcher");
     senders_->shooter_command_sender_ = std::make_unique<rm_common::ShooterCommandSender>(shooter_nh);
+    ros::NodeHandle base_pitch_nh(nh,"base_pitch");
+    senders_->base_pitch_command_sender_ = std::make_unique<rm_common::BasePitchCommandSender>(base_pitch_nh);
     dClient_ = std::make_unique<dynamic_reconfigure::Client<global_planner::GlobalPlannerConfig>>("/move_base_flex/GlobalPlanner");
 
     ros::NodeHandle yaw_nh(nh, "yaw");
     yaw_nh.getParam("acc", yaw_acc_);
     ros::NodeHandle pitch_nh(nh, "pitch");
     pitch_nh.getParam("acc", pitch_acc_);
+    double pitch_angle_min{};
+    double pitch_angle_max{};
+    pitch_nh.getParam("min_pitch_angle", pitch_angle_min);
+    pitch_nh.getParam("max_pitch_angle", pitch_angle_max);
+    if (!pitch_nh.getParam("zipped_pitch", zipped_pitch_))
+      ROS_ERROR("CmdTools can not get param named [zipped_pitch]");
+    if (zipped_pitch_ < pitch_angle_min)
+      zipped_pitch_ = pitch_angle_min;
+    if (zipped_pitch_ > pitch_angle_max)
+      zipped_pitch_ = pitch_angle_max;
     ramp_yaw_ = new RampFilter<double>(yaw_acc_, 0.01);
     ramp_pitch_ = new RampFilter<double>(pitch_acc_, 0.01);
     if (!yaw_pid_.init(ros::NodeHandle(yaw_nh, "pid")))
@@ -104,7 +116,22 @@ namespace tools
 
   void CmdTools::sendStackGimbalCommand(ros::Time time)
   {
+    if (zipped_pitch_hold_enable_)
+    {
+      const double yaw = (senders_->gimbal_command_sender_->getMsg()->mode == rm_msgs::GimbalCmd::TRAJ)
+                           ? senders_->gimbal_command_sender_->getMsg()->traj_yaw
+                           : zipped_pitch_hold_yaw_;
+      senders_->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::TRAJ);
+      senders_->gimbal_command_sender_->setGimbalTrajFrameId("odom");
+      senders_->gimbal_command_sender_->setGimbalTraj(yaw, zipped_pitch_);
+    }
     senders_->gimbal_command_sender_->sendCommand(time);
+  }
+
+  void CmdTools::setZippedPitchHold(bool enable, double yaw)
+  {
+    zipped_pitch_hold_enable_ = enable;
+    zipped_pitch_hold_yaw_ = yaw;
   }
 
   void CmdTools::setStackGimbalMode(int mode)
@@ -281,9 +308,11 @@ namespace tools
     return target_pose;
   }
 
-  NavigationTools::NavigationTools(BT::Blackboard& blackboard , perception::Subscriber &subscriber ,perception::TfAccessor &tf_viewer, CmdTools &cmd_tools , PlannerTools &planner_tools) : blackboard_(blackboard) , subscriber_(subscriber) ,tf_accessor_(tf_viewer), cmd_tools_(cmd_tools) , planner_tools_(planner_tools)
+  NavigationTools::NavigationTools(BT::Blackboard& blackboard , perception::Subscriber &subscriber ,perception::TfAccessor &tf_viewer, CmdTools &cmd_tools , PlannerTools &planner_tools , ros::NodeHandle& bt_nh) : blackboard_(blackboard) , subscriber_(subscriber) ,tf_accessor_(tf_viewer), cmd_tools_(cmd_tools) , planner_tools_(planner_tools)
   {
     mbf_client_ = std::make_unique<actionlib::SimpleActionClient<mbf_msgs::MoveBaseAction>>("/move_base_flex/move_base", true);
+    segment_crosses_obstacle_client_ = bt_nh.serviceClient<dx_map_server::SegmentCrossesObstacle>(
+      "/dx_map_server/segment_crosses_obstacle");
     if (!blackboard_.get<double>("max_planning_period",max_planning_period_))
     {
       ROS_ERROR("BT can not access key name [max_planning_period] in NavigationTools , default value is 30.0");
@@ -310,21 +339,41 @@ namespace tools
     {
       ROS_ERROR("BT can not access key name [chase_tolerance] in NavigationTools , default value is 0.5");
     }
+    if (!blackboard_.get<std::unordered_map<std::string, std::pair<geometry_msgs::Point, geometry_msgs::Point>>>("hole_lines",hole_half_points_))
+    {
+      ROS_ERROR("BT can not access key name [hole_lines] in NavigationTools , no default param");
+    }
+    if (!blackboard_.get<std::unordered_map<std::string, std::pair<geometry_msgs::Point, geometry_msgs::Point>>>("hole_door_lines",hole_door_lines_))
+    {
+      ROS_ERROR("BT can not access key name [hole_door_lines] in NavigationTools , no default param");
+    }
+    XmlRpc::XmlRpcValue standby_velocity_cfg;
+    if (blackboard_.get<XmlRpc::XmlRpcValue>("standby_velocity",standby_velocity_cfg) &&
+        standby_velocity_cfg.getType() == XmlRpc::XmlRpcValue::TypeArray &&
+        standby_velocity_cfg.size() >= 3)
+    {
+      slow_gyro_velocity_ = {static_cast<double>(standby_velocity_cfg[0]),
+                             static_cast<double>(standby_velocity_cfg[1]),
+                             static_cast<double>(standby_velocity_cfg[2])};
+    }
+    else
+    {
+      ROS_ERROR("BT can not access key name [standby_velocity] in NavigationTools , keep default [1.4, 3.0, 1.7]");
+    }
   }
 
   void NavigationTools::reachGoalJudgement(const actionlib::SimpleClientGoalState& state , const mbf_msgs::MoveBaseResultConstPtr& result)
   {
-    if (result->outcome == mbf_msgs::MoveBaseResult::SUCCESS)
-    {
-      patrol_state_ = PatrolState::REACHED;
-      reach_time_ = ros::Time::now();
-    }
-    else
+    if (state.state_ != actionlib::SimpleClientGoalState::SUCCEEDED || !result ||
+        result->outcome != mbf_msgs::MoveBaseResult::SUCCESS)
     {
       ROS_INFO_THROTTLE(0.5, "failed to reach goal");
       patrol_state_ = PatrolState::IDLE;
       has_determined_goal_ = false; //目标失败，解锁取下一个
+      return;
     }
+    patrol_state_ = PatrolState::REACHED;
+    reach_time_ = ros::Time::now();
   }
 
   void NavigationTools::patrol(const geometry_msgs::PoseStamped& point, double residence_time_at_point, bool is_conduct_mode , bool move_need_gyro , bool reached_need_gyro)
@@ -365,7 +414,10 @@ namespace tools
         {
           if (reached_need_gyro == true)
           {
-            cmd_tools_.getSenders()->vel_2d_command_sender_->setAngularZVel(0.2);
+            const double gyro_t = (ros::Time::now() - reach_time_).toSec();
+            const double vel_scale = -slow_gyro_velocity_[0] *
+                std::pow(std::abs(std::sin(2.0 * M_PI * gyro_t / slow_gyro_velocity_[1])), 5) + slow_gyro_velocity_[2];
+            cmd_tools_.getSenders()->vel_2d_command_sender_->setAngularZVel(vel_scale);
             cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(ros::Time::now());
           }else
           {
@@ -431,7 +483,7 @@ namespace tools
 
   bool NavigationTools::checkMbfClientState()
   {
-    bool is_server_connect = getMbfClient()->waitForServer(ros::Duration(0.03));
+    bool is_server_connect = getMbfClient()->waitForServer(ros::Duration(0.1));
     if (!is_server_connect)
     {
       ROS_WARN_THROTTLE(0.5, "action not connect");
@@ -452,9 +504,14 @@ namespace tools
 
   void NavigationTools::resetMbfClient()
   {
-    mbf_client_.reset();
-    mbf_client_ = std::make_unique<actionlib::SimpleActionClient<mbf_msgs::MoveBaseAction>>(
-      "/move_base_flex/move_base", true);
+    if (!mbf_client_)
+    {
+      return;
+    }
+    mbf_client_->cancelAllGoals();
+    patrol_state_ = PatrolState::IDLE;
+    has_determined_goal_ = false;
+    last_action_state_ = false;
   }
 
   void NavigationTools::resetPatrolState()
@@ -492,14 +549,15 @@ namespace tools
     return count % 2 == 1;
   }
 
-  [[nodiscard]]std::string NavigationTools::determinePolygonInWhich(const geometry_msgs::Point& point)
+  [[nodiscard]]std::unordered_set<std::string> NavigationTools::determinePolygonsInWhich(const geometry_msgs::Point& point)
   {
+    std::unordered_set<std::string> polygons_in_which;
     for (const auto& pair : pos_detection_polygons)
     {
       if (isPointInPolygon(point, pair.second))
-        return pair.first;
+        polygons_in_which.insert(pair.first);
     }
-    return "unknown";
+    return polygons_in_which;
   }
 
   bool NavigationTools::chase()
@@ -529,28 +587,99 @@ namespace tools
         return true;
       }
       last_target_at_map_ = target_at_map;
-      service_processor::SearchEnablePoint srv;
-      srv.request.target_pos = target_at_map;
-      srv.request.robot_pos = tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::MAP,perception::TfAccessor::FrameId::BASE_LINK);
-      srv.request.chase_distance = chase_distance_;
-      srv.request.chase_tolerance = chase_tolerance_;
-
-      if (service_client_.call(srv))
+      geometry_msgs::Point robot_at_map;
+      try
       {
-        mbf_msgs::MoveBaseGoal mbf_goal;
-        mbf_goal.target_pose = srv.response.move_point;
-        mbf_goal.direct_track = !srv.response.is_block_on_line;
-        if (checkMbfClientState())
-          mbf_client_->sendGoal(mbf_goal);
+        geometry_msgs::TransformStamped robot_in_map =
+            tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::MAP, perception::TfAccessor::FrameId::BASE_LINK);
+        robot_at_map.x = robot_in_map.transform.translation.x;
+        robot_at_map.y = robot_in_map.transform.translation.y;
+        robot_at_map.z = robot_in_map.transform.translation.z;
       }
-      else
+      catch (tf2::TransformException& ex)
       {
-        ROS_WARN("chase service client can not get response");
+        ROS_ERROR_THROTTLE(0.5, "Failed to transform robot pose: %s", ex.what());
         return false;
       }
+
+      const geometry_msgs::Point chase_point = getChasePoint(target_at_map.point, robot_at_map);
+
+      mbf_msgs::MoveBaseGoal mbf_goal;
+      mbf_goal.target_pose.header.frame_id = "map";
+      mbf_goal.target_pose.pose.position = chase_point;
+      mbf_goal.target_pose.pose.orientation = tf2::toMsg(tf2::Quaternion(0, 0, 0, 1));
+      mbf_goal.direct_track = !res_.is_block_on_line;
+      if (checkMbfClientState())
+        mbf_client_->sendGoal(mbf_goal);
       return true;
     }
     return true;
+  }
+
+  geometry_msgs::Point NavigationTools::getChasePoint(const geometry_msgs::Point &target_point , const geometry_msgs::Point &robot_point)
+  {
+    double goal_x, goal_y;
+    double robot_x = robot_point.x;
+    double robot_y = robot_point.y;
+    double target_x = target_point.x;
+    double target_y = target_point.y;
+
+    double theta = atan2(robot_y - target_y, robot_x - target_x);
+
+    // use polar coordinates to choose the point on a circle with the goal as the center
+    float i = 0.0;
+    geometry_msgs::PoseStamped target_pose;
+    target_pose.header.frame_id = "map";
+    bool find_pose = false;
+    for (double r = chase_distance_; r >= chase_distance_ - chase_tolerance_; r -= 0.1)
+    {
+      if (find_pose)
+        break;
+      while (std::abs(i) < M_PI / 1.3)
+      {
+        if (find_pose)
+          break;
+        goal_x = target_x + r * cos(theta + i);
+        goal_y = target_y + r * sin(theta + i);
+
+        if (!segmentCrossesObstacle(target_x, target_y, goal_x, goal_y))
+        {
+          target_pose.pose.position.x = goal_x;
+          target_pose.pose.position.y = goal_y;
+          target_pose.pose.orientation = tf2::toMsg(tf2::Quaternion(0, 0, 0, 1));
+          find_pose = true;
+          ROS_INFO("find pose.");
+        }
+        if (i > 0)
+          i = -i;
+        else if (i <= 0)
+          i = -i + 0.1;
+      }
+    }
+    if (!find_pose)
+    {
+      ROS_WARN_THROTTLE(0.5, "[BT] getChasePoint : no free chase point, fallback to target point");
+      target_pose.pose.position = robot_point;
+      target_pose.pose.orientation = tf2::toMsg(tf2::Quaternion(0, 0, 0, 1));
+    }
+    res_.move_point = target_pose;
+    res_.is_block_on_line = segmentCrossesObstacle(target_x, target_y, robot_x, robot_y);
+    return target_pose.pose.position;
+  }
+
+  bool NavigationTools::segmentCrossesObstacle(double x1, double y1, double x2, double y2)
+  {
+    dx_map_server::SegmentCrossesObstacle srv;
+    srv.request.x1 = x1;
+    srv.request.y1 = y1;
+    srv.request.x2 = x2;
+    srv.request.y2 = y2;
+    if (!segment_crosses_obstacle_client_.call(srv))
+    {
+      ROS_WARN_THROTTLE(0.5, "dx_map_server segment_crosses_obstacle call failed");
+      return true;
+    }
+    return srv.response.crosses_obstacle;
   }
 
   void NavigationTools::resetLastTargetAtMap()
@@ -558,6 +687,92 @@ namespace tools
     last_target_at_map_.point.x = 0;
     last_target_at_map_.point.y = 0;
     last_target_at_map_.point.z = 0;
+  }
+
+  bool NavigationTools::segmentsCross(const geometry_msgs::Point& a1, const geometry_msgs::Point& a2,
+                                      const geometry_msgs::Point& b1, const geometry_msgs::Point& b2)
+  {
+    // a 线段两端点相对 b 线段所在直线的有向叉积（只在 x-y 平面判定）
+    const double d1 = (b2.x - b1.x) * (a1.y - b1.y) - (b2.y - b1.y) * (a1.x - b1.x);
+    const double d2 = (b2.x - b1.x) * (a2.y - b1.y) - (b2.y - b1.y) * (a2.x - b1.x);
+    // b 线段两端点相对 a 线段所在直线的有向叉积
+    const double d3 = (a2.x - a1.x) * (b1.y - a1.y) - (a2.y - a1.y) * (b1.x - a1.x);
+    const double d4 = (a2.x - a1.x) * (b2.y - a1.y) - (a2.y - a1.y) * (b2.x - a1.x);
+    // 严格相交：任意一条线段的两个端点分居另一条线段两侧
+    return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) &&
+           ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+  }
+
+  bool NavigationTools::detectIsPassingHole(const geometry_msgs::Point& point1, const geometry_msgs::Point& point2)
+  {
+    for (const auto& hole_door_line : hole_door_lines_)
+    {
+      if (segmentsCross(point1, point2, hole_door_line.second.first, hole_door_line.second.second))
+      {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  bool NavigationTools::determineHoleToCross(const std::vector<geometry_msgs::Point>& path,
+                                             const std::string& robot_color,
+                                             std::string& hole_name, bool& is_forward_hole)
+  {
+    if (path.size() < 2 || hole_door_lines_.empty())
+    {
+      return false;
+    }
+
+    for (size_t i = 1; i < path.size(); ++i)
+    {
+      const std::string* crossed_hole = nullptr;
+      for (const auto& hole_door_line : hole_door_lines_)
+      {
+        if (!segmentsCross(path[i - 1], path[i], hole_door_line.second.first, hole_door_line.second.second))
+        {
+          continue;
+        }
+        // 同一段路径命中多个洞时取洞名字典序最小的，保证结果可复现
+        if (crossed_hole == nullptr || hole_door_line.first < *crossed_hole)
+        {
+          crossed_hole = &hole_door_line.first;
+        }
+      }
+      if (crossed_hole == nullptr)
+      {
+        continue;
+      }
+
+      const auto half_points = hole_half_points_.find(*crossed_hole);
+      if (half_points == hole_half_points_.end())
+      {
+        return false;
+      }
+      const geometry_msgs::Point& half_point_red = half_points->second.first;
+      const geometry_msgs::Point& half_point_blue = half_points->second.second;
+      const double axis_x = half_point_blue.x - half_point_red.x;
+      const double axis_y = half_point_blue.y - half_point_red.y;
+      const auto along_axis = [&](const geometry_msgs::Point& point)
+      {
+        return axis_x * (point.x - half_point_red.x) + axis_y * (point.y - half_point_red.y);
+      };
+
+      const bool toward_blue = along_axis(path[i]) > along_axis(path[i - 1]);
+      hole_name = *crossed_hole;
+      is_forward_hole = (robot_color == "blue") ? !toward_blue : toward_blue;
+      ROS_WARN_THROTTLE(0.5,
+                        "[hole] i=%d/%d front=(%.3f,%.3f) back=(%.3f,%.3f) seg=(%.3f,%.3f)->(%.3f,%.3f) "
+                        "aF=%.3f aB=%.3f aI0=%.3f aI1=%.3f color=%s forward=%d",
+                        static_cast<int>(i), static_cast<int>(path.size()),
+                        path.front().x, path.front().y, path.back().x, path.back().y,
+                        path[i - 1].x, path[i - 1].y, path[i].x, path[i].y,
+                        along_axis(path.front()), along_axis(path.back()),
+                        along_axis(path[i - 1]), along_axis(path[i]),
+                        robot_color.c_str(), static_cast<int>(is_forward_hole));
+      return true;
+    }
+    return false;
   }
 
   ControllerTools::ControllerTools(ros::NodeHandle &bt_nh) : bt_nh_(bt_nh)

@@ -392,8 +392,8 @@ namespace condition_node
       mini_map_tools_.targetPoseTransform(subscriber_.msgGetter<rm_msgs::RobotsPositionData>(perception::Subscriber::TopicId::ROBOT_POSITION).message.hero_x,subscriber_.msgGetter<rm_msgs::RobotsPositionData>(perception::Subscriber::TopicId::ROBOT_POSITION).message.hero_y,&hero_pose);
       hero_point.x = hero_pose.pose.position.x;
       hero_point.y = hero_pose.pose.position.y;
-      std::string area_name = navigation_tools_.determinePolygonInWhich(hero_point);
-      if (area_name == "trapezoid_area")
+      std::unordered_set<std::string> area_names = navigation_tools_.determinePolygonsInWhich(hero_point);
+      if (area_names.count("trapezoid_area") != 0)
       {
         return BT::NodeStatus::SUCCESS;
       }else
@@ -553,7 +553,7 @@ namespace condition_node
     int gimbal_mode_;
   };
 
-  class IsNeedInverseGimbal : public BT::ConditionNode //TODO : 有逻辑漏洞，需要确定前置相机瞄着的目标的优先级比较低才反转云台
+  class IsNeedInverseGimbal : public BT::ConditionNode
   {
   public:
     IsNeedInverseGimbal(const std::string& name, const BT::NodeConfig& config, BT::Blackboard& blackboard,
@@ -564,48 +564,57 @@ namespace condition_node
 
     static BT::PortsList providedPorts()
     {
-      return {BT::InputPort<std::vector<int>>("default_aim_rank")}; //需要绑定到实际的值
+      return {BT::InputPort<std::vector<uint8_t>>("aim_priority")};
     }
 
     BT::NodeStatus tick() override
     {
-      std::vector<int> default_aim_rank;
-      BT::Expected<std::vector<int>> default_aim_rank_value = getInput<std::vector<int>>("default_aim_rank");
-      default_aim_rank = default_aim_rank_value.value();
-      const int target_id = subscriber_.msgGetter<rm_msgs::TargetDetectionArray>(perception::Subscriber::TopicId::BACK_CAMERA_DETECTION_DATA).message.detections[0].id;
-      const bool is_hp_fresh = ros::Time::now() - subscriber_.msgGetter<rm_msgs::GameRobotHp>(perception::Subscriber::TopicId::GAME_ROBOT_HP).stamp < ros::Duration(1.5);
-      rm_msgs::GameRobotHp game_robot_hp = subscriber_.msgGetter<rm_msgs::GameRobotHp>(perception::Subscriber::TopicId::GAME_ROBOT_HP).message;
-      if (target_id == static_cast<int>(types::RobotType::OUTPOST) | target_id == static_cast<int>(types::RobotType::BASE))
+      std::vector<uint8_t> aim_priority;
+      if (!getInput<std::vector<uint8_t>>("aim_priority", aim_priority))
       {
-        if (is_hp_fresh == false) //血量数据新鲜度不足直接返回false
+        ROS_ERROR("[BT] IsNeedInverseGimbal can not read input [aim_priority]");
+        return BT::NodeStatus::FAILURE;
+      }
+
+      const auto& detections = subscriber_.msgGetter<rm_msgs::TargetDetectionArray>(
+          perception::Subscriber::TopicId::BACK_CAMERA_DETECTION_DATA).message.detections;
+
+      int candidate_id = 0;
+      uint8_t candidate_priority = 0;
+      for (const auto& detection : detections)
+      {
+        if (detection.id < 1 || static_cast<size_t>(detection.id) > aim_priority.size())
         {
-          return BT::NodeStatus::FAILURE;
+          continue;
         }
-        if (target_id == static_cast<int>(types::RobotType::OUTPOST) && game_robot_hp.enemy_outpost_hp <= 0)
+        const uint8_t priority = aim_priority[detection.id - 1];
+        if (priority > candidate_priority)
         {
-          return BT::NodeStatus::FAILURE;
-        }
-        if (target_id == static_cast<int>(types::RobotType::BASE) && game_robot_hp.enemy_base_hp <=0)
-        {
-          return BT::NodeStatus::FAILURE;
+          candidate_priority = priority;
+          candidate_id = detection.id;
         }
       }
-      if (!subscriber_.msgGetter<rm_msgs::TargetDetectionArray>(perception::Subscriber::TopicId::BACK_CAMERA_DETECTION_DATA).message.detections.empty() &&
-        target_id != 0)
-      {
-        if (default_aim_rank[target_id] == 0) //id是攻击优先级所在的数组下标，数组内部的值为攻击优先级
-        {
-          return BT::NodeStatus::FAILURE;
-        }
-        else
-        {
-          return BT::NodeStatus::SUCCESS; //如果不是等于0的优先级（有效），就把云台反过来
-        }
-      }
-      else
+      if (candidate_id == 0)
       {
         return BT::NodeStatus::FAILURE;
       }
+
+      const int track_id = subscriber_.msgGetter<rm_msgs::TrackData>(
+          perception::Subscriber::TopicId::TRACK_DATA).message.id;
+      uint8_t track_priority = 0;
+      if (track_id >= 1 && static_cast<size_t>(track_id) <= aim_priority.size())
+      {
+        track_priority = aim_priority[track_id - 1];
+      }
+
+      if (candidate_priority > track_priority)
+      {
+        ROS_INFO_THROTTLE(0.5, "[BT] IsNeedInverseGimbal: back_id=%d prio=%d > track_id=%d prio=%d",
+                          candidate_id, static_cast<int>(candidate_priority),
+                          track_id, static_cast<int>(track_priority));
+        return BT::NodeStatus::SUCCESS;
+      }
+      return BT::NodeStatus::FAILURE;
     }
 
   private:
@@ -728,8 +737,8 @@ namespace condition_node
       target_position.y = target_in_map.transform.translation.y;
       target_position.z = target_in_map.transform.translation.z;
 
-      std::string cur_area_name = navigation_tools_.determinePolygonInWhich(cur_position);
-      std::string target_area_name = navigation_tools_.determinePolygonInWhich(target_position);
+      std::unordered_set<std::string> cur_area_names = navigation_tools_.determinePolygonsInWhich(cur_position);
+      std::unordered_set<std::string> target_area_names = navigation_tools_.determinePolygonsInWhich(target_position);
 
       chase_policy::ChaseGateInput chase_gate_input;
       getInput<bool>("enable_chase", chase_gate_input.enabled);
@@ -738,8 +747,8 @@ namespace condition_node
       chase_gate_input.goal_active = navigation_tools_.getMbfClient()->getState() == actionlib::SimpleClientGoalState::ACTIVE || navigation_tools_.getMbfClient()->getState() == actionlib::SimpleClientGoalState::PENDING;
       chase_gate_input.last_track_time = subscriber_.msgGetter<rm_msgs::TrackData>(perception::Subscriber::TopicId::TRACK_DATA).stamp.toSec();
       chase_gate_input.max_continuation_sec = 5.0;
-      chase_gate_input.staying_area_name = cur_area_name;
-      chase_gate_input.target_area_name = target_area_name;
+      chase_gate_input.staying_area_names = cur_area_names;
+      chase_gate_input.target_area_names = target_area_names;
       chase_gate_input.present_game_time = present_time;
       chase_gate_input.target_attackable = enemy_hp_state_tracker_.snapshot(subscriber_.msgGetter<rm_msgs::TrackData>(perception::Subscriber::TopicId::TRACK_DATA).message.id,ros::Time::now()).state == invincible_detection::EnemyInvincibleState::ALIVE;
 
@@ -770,7 +779,17 @@ namespace condition_node
         point.y = pose.pose.position.y;
         point.z = 0.0;
 
-        if (navigation_tools_.determinePolygonInWhich(point) == chase_gate_input.target_area_name) //己方机器人所处的区域和目标追击区域相同
+        const std::unordered_set<std::string> ally_area_names = navigation_tools_.determinePolygonsInWhich(point);
+        bool ally_shares_target_area = false;
+        for (const auto& ally_area_name : ally_area_names)
+        {
+          if (chase_gate_input.target_area_names.count(ally_area_name) != 0)
+          {
+            ally_shares_target_area = true;
+            break;
+          }
+        }
+        if (ally_shares_target_area) //己方机器人所处的区域和目标追击区域相同
         {
           ally_in_target_area = true;
           break;
@@ -816,7 +835,7 @@ namespace condition_node
       cur.x = cur_in_map.transform.translation.x;
       cur.y = cur_in_map.transform.translation.y;
       cur.z = cur_in_map.transform.translation.z;
-      return navigation_tools_.determinePolygonInWhich(cur) == area_name
+      return navigation_tools_.determinePolygonsInWhich(cur).count(area_name) != 0
                ? BT::NodeStatus::SUCCESS
                : BT::NodeStatus::FAILURE;
     }
@@ -824,6 +843,80 @@ namespace condition_node
   private:
     perception::TfAccessor& tf_accessor_;
     tools::NavigationTools& navigation_tools_;
+  };
+
+  class IsPassingHole : public BT::ConditionNode
+  {
+  public:
+    IsPassingHole(const std::string &name , const BT::NodeConfig &config , tools::NavigationTools &navigation_tools , perception::Subscriber &subscriber) : ConditionNode(name , config) , navigation_tools_(navigation_tools) , subscriber_(subscriber)
+    {
+
+    }
+
+    static BT::PortsList providedPorts()
+    {
+      return { BT::InputPort<std::string>("robot_color"),
+               BT::OutputPort<std::string>("hole_name"),
+               BT::OutputPort<bool>("is_forward_hole"),
+                  BT::InputPort<bool>("is_across_hole")}; //代表是否正在过洞，由GotoAcrossHolePoint给出，在到达第一个过洞点，未到达第二个过洞点时为true
+    }
+
+    BT::NodeStatus tick() override
+    {
+      const bool is_across_hole = getInput<bool>("is_across_hole").value();
+      if (is_across_hole == true)
+      {
+        return BT::NodeStatus::SUCCESS;
+      }
+
+      auto path = subscriber_.msgGetter<nav_msgs::Path>(perception::Subscriber::TopicId::PLAN);
+      if (ros::Time::now() - path.stamp > ros::Duration(0.3))
+      {
+        ROS_ERROR("IsPassingHole can not get path !!!");
+        return BT::NodeStatus::FAILURE;
+      }
+
+      if (path.message.poses.size() <= 2)
+      {
+        ROS_ERROR("IsPassingHole path is too small !!! size <= 2");
+        return BT::NodeStatus::FAILURE;
+      }
+
+      std::vector<geometry_msgs::Point> path_points;
+      path_points.reserve(path.message.poses.size());
+      for (const auto& pose : path.message.poses)
+      {
+        geometry_msgs::Point point;
+        point.x = pose.pose.position.x;
+        point.y = pose.pose.position.y;
+        point.z = pose.pose.position.z;
+        path_points.push_back(point);
+      }
+
+      std::string robot_color;
+      if (!getInput<std::string>("robot_color", robot_color))
+      {
+        ROS_ERROR("[BT] IsPassingHole can not read input [robot_color]");
+        return BT::NodeStatus::FAILURE;
+      }
+
+      std::string hole_name;
+      bool is_forward_hole{};
+      if (!navigation_tools_.determineHoleToCross(path_points, robot_color, hole_name, is_forward_hole))
+      {
+        return BT::NodeStatus::FAILURE;
+      }
+
+      setOutput<std::string>("hole_name", hole_name);
+      setOutput<bool>("is_forward_hole", is_forward_hole);
+      ROS_INFO_THROTTLE(0.5, "[BT] IsPassingHole: hole=%s forward=%d",
+                        hole_name.c_str(), static_cast<int>(is_forward_hole));
+      return BT::NodeStatus::SUCCESS;
+    }
+
+  private:
+    tools::NavigationTools &navigation_tools_;
+    perception::Subscriber &subscriber_;
   };
 }
 

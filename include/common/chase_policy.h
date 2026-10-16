@@ -2,6 +2,7 @@
 
 #include <string>
 #include <vector>
+#include <unordered_set>
 #include <ros/ros.h>
 
 namespace chase_policy
@@ -23,8 +24,8 @@ namespace chase_policy
     double last_track_time{0.0}; // 上一帧跟踪的时间
     double max_continuation_sec{0.0}; // 失跟踪后允许继续追击的时间窗（配置项 chasing_max_for_time，默认 10s）
 
-    std::string target_area_name;
-    std::string staying_area_name;
+    std::unordered_set<std::string> target_area_names;
+    std::unordered_set<std::string> staying_area_names;
     double present_game_time{0.0};
     bool ally_in_target_area{false}; // 敌方目标所在区域内有至少一个存活的我方机器人（Hero/工程/步兵，
     // 需 HP>0 且位置落在同一区域）——追击需友军同区呼应
@@ -46,9 +47,10 @@ namespace chase_policy
     bool target_area_allowed{true};
     for (const auto& config : restricted_zone_configs)
     {
-      if (config.is_target_area && config.name == chase_gate_input.target_area_name)
+      if (config.is_target_area && chase_gate_input.target_area_names.count(config.name) != 0 &&
+        in_restriction_time_window(chase_gate_input.present_game_time, config))
       {
-        target_area_allowed = !in_restriction_time_window(chase_gate_input.present_game_time, config);
+        target_area_allowed = false;
         break;
       }
     }
@@ -56,9 +58,10 @@ namespace chase_policy
     bool staying_area_allowed{true};
     for (const auto& config : restricted_zone_configs)
     {
-      if (!config.is_target_area && config.name == chase_gate_input.staying_area_name)
+      if (!config.is_target_area && chase_gate_input.staying_area_names.count(config.name) != 0 &&
+        in_restriction_time_window(chase_gate_input.present_game_time, config))
       {
-        staying_area_allowed = !in_restriction_time_window(chase_gate_input.present_game_time, config);
+        staying_area_allowed = false;
         break;
       }
     }

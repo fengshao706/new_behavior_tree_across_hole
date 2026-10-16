@@ -14,6 +14,9 @@
 #include "tf2_geometry_msgs/tf2_geometry_msgs.h"
 #include "common/types.h"
 #include "common/chase_policy.h"
+#include <unordered_map>
+#include <cmath>
+#include <stdexcept>
 
 class SentryParamLoader  //需在main函数中构造
 {
@@ -35,8 +38,10 @@ public:
     ROS_INFO("7");
     load_zone_configs();
     ROS_INFO("8");
-    load_default_aim_rank();
+    hole_line_param_load();
     ROS_INFO("9");
+    load_default_aim_rank();
+    ROS_INFO("10");
     param_initialization();
     //posture_param_load();
   }
@@ -63,7 +68,7 @@ public:
 
     XmlRpc::XmlRpcValue chase_restricted_zones;
     XmlRpc::XmlRpcValue standby_velocity;
-    ROS_ASSERT(
+    if (!(
     chassis_behavior_nh.getParam("trigger_blood_return_hp", trigger_blood_return_hp) &&
     chassis_behavior_nh.getParam("trigger_blood_return_hp_without_buff", trigger_blood_return_hp_without_buff) &&
     chassis_behavior_nh.getParam("trigger_run_away_outpost_hp", trigger_run_away_outpost_hp) &&//离开前哨站的血量阈值
@@ -74,27 +79,41 @@ public:
     chassis_behavior_nh.getParam("stand_at_conduct_point_sec",stand_at_conduct_point_sec) &&
     chassis_behavior_nh.getParam("chase_freq",chase_freq) &&
     chassis_behavior_nh.getParam("chase_distance",chase_distance) &&
-    chassis_behavior_nh.getParam("chase_tolerance",chase_tolerance) == true);
+    chassis_behavior_nh.getParam("chase_tolerance",chase_tolerance) == true))
+    {
+      throw std::runtime_error("[sentry_param_loader] missing param(s) in [chassis_behavior]: "
+                               "trigger_blood_return_hp / trigger_blood_return_hp_without_buff / "
+                               "trigger_run_away_outpost_hp / trigger_ban_chase_outpost_hp / "
+                               "chase_restricted_zones / enable_chase / max_planning_period / "
+                               "stand_at_conduct_point_sec / chase_freq / chase_distance / chase_tolerance");
+    }
 
-    ROS_ASSERT(
+    if (!(
     auto_nh.getParam("avoid_drone_time",avoid_drone_time) &&
     auto_nh.getParam("game_total_time",game_total_time) &&
     auto_nh.getParam("chasing_max_for_time",chasing_max_for_time) &&
     auto_nh.getParam("attack_engineer_enable",attack_engineer_enable) &&
     auto_nh.getParam("attack_outpost_enable",attack_outpost_enable) &&
-    auto_nh.getParam("standby_velocity", standby_velocity) == true);
+    auto_nh.getParam("standby_velocity", standby_velocity) == true))
+    {
+      throw std::runtime_error("[sentry_param_loader] missing param(s) in [auto]: "
+                               "avoid_drone_time / game_total_time / chasing_max_for_time / "
+                               "attack_engineer_enable / attack_outpost_enable / standby_velocity");
+    }
 
     std::vector<chase_policy::ChaseRestrictedZoneConfig> chase_restricted_zone_configs;
-    ROS_INFO("00000000000000000000000");
     ROS_INFO("---------%d---------",chase_restricted_zones.valid());
     ROS_INFO("---------%d---------",standby_velocity.valid());
     ROS_INFO("------------------------------------");
     for (int i = 0; i < chase_restricted_zones.size(); ++i)
     {
-      ROS_INFO("1111111111111111111111");
       chase_policy::ChaseRestrictedZoneConfig c;
       c.name = static_cast<std::string>(chase_restricted_zones[i]["name"]);
-      ROS_ASSERT(chase_restricted_zones[i].hasMember("is_target_area"));
+      if (!chase_restricted_zones[i].hasMember("is_target_area"))
+      {
+        throw std::runtime_error("[sentry_param_loader] chase_restricted_zones[" + std::to_string(i) +
+                                 "] missing member [is_target_area]");
+      }
       c.is_target_area = static_cast<bool>(chase_restricted_zones[i]["is_target_area"]);
       c.begin_time = static_cast<int>(chase_restricted_zones[i]["begin_time"]);
       c.end_time = static_cast<int>(chase_restricted_zones[i]["end_time"]);
@@ -134,7 +153,7 @@ public:
     XmlRpc::XmlRpcValue blue_outpost_positions, red_outpost_positions, red_base_positions, blue_base_positions;
     std::vector<geometry_msgs::PointStamped> blue_outpost_poses, red_outpost_poses, blue_base_poses, red_base_poses;
 
-    ROS_ASSERT(
+    if (!(
     auto_nh.getParam("lost_track_tolerant_sec",lost_track_tolerant_sec) &&
     yaw_nh.getParam("gimbal_vel_coeff", gimbal_vel_coeff) &&
     gimbal_behavior_nh.getParam("blue_outpost_positions", blue_outpost_positions) &&
@@ -142,7 +161,14 @@ public:
     gimbal_behavior_nh.getParam("red_base_positions", red_base_positions) &&
     gimbal_behavior_nh.getParam("blue_base_positions", blue_base_positions) &&
     gimbal_behavior_nh.getParam("gimbal_inverse_sec",gimbal_inverse_sec) &&
-    gimbal_behavior_nh.getParam("aim_per_point_sec",aim_per_point_sec) == true);
+    gimbal_behavior_nh.getParam("aim_per_point_sec",aim_per_point_sec) == true))
+    {
+      throw std::runtime_error("[sentry_param_loader] missing param(s): [auto/lost_track_tolerant_sec] / "
+                               "[yaw/gimbal_vel_coeff] / [gimbal_behavior/blue_outpost_positions] / "
+                               "[gimbal_behavior/red_outpost_positions] / [gimbal_behavior/red_base_positions] / "
+                               "[gimbal_behavior/blue_base_positions] / [gimbal_behavior/gimbal_inverse_sec] / "
+                               "[gimbal_behavior/aim_per_point_sec]");
+    }
 
     for (int i = 0; i < blue_outpost_positions.size(); i++)
     {
@@ -211,7 +237,7 @@ public:
     double road_area_align_angular_vel;
     double road_area_align_timeout;
 
-    ROS_ASSERT(
+    if (!(
     planner_nh.getParam("default_limit_vel", default_limit_vel) &&
     planner_nh.getParam("slope_side_window", slope_side_window) &&//坡道附近的代价膨胀值
     planner_nh.getParam("default_side_window", default_side_window) &&//普通路段的代价膨胀值
@@ -221,7 +247,13 @@ public:
     planner_nh.getParam("road_area_align_yaw_tolerance",road_area_align_yaw_tolerance)&&
     planner_nh.getParam("road_area_align_angular_vel",road_area_align_angular_vel)&&
     planner_nh.getParam("road_area_align_timeout",road_area_align_timeout)
-    );
+    ))
+    {
+      throw std::runtime_error("[sentry_param_loader] missing param(s) in [planner]: "
+                               "default_limit_vel / slope_side_window / default_side_window / neutral_cost / "
+                               "lethal_cost / road_area_align_yaw / road_area_align_yaw_tolerance / "
+                               "road_area_align_angular_vel / road_area_align_timeout");
+    }
     blackboard_->set<double>("default_limit_vel",default_limit_vel);
     blackboard_->set<double>("slope_side_window",slope_side_window);
     blackboard_->set<double>("default_side_window",default_side_window);
@@ -233,12 +265,70 @@ public:
     blackboard_->set<double>("road_area_align_timeout",road_area_align_timeout);
   }
 
+  static geometry_msgs::Point pointFromXmlRpc(const XmlRpc::XmlRpcValue& cfg)
+  {
+    geometry_msgs::Point point;
+    point.x = static_cast<double>(cfg[0]);
+    point.y = static_cast<double>(cfg[1]);
+    point.z = static_cast<double>(cfg[2]);
+    return point;
+  }
+
+  static std::pair<geometry_msgs::Point, geometry_msgs::Point> pointPairFromXmlRpc(const XmlRpc::XmlRpcValue& cfg)
+  {
+    if (cfg.getType() != XmlRpc::XmlRpcValue::TypeArray || cfg.size() != 2)
+    {
+      throw std::runtime_error("[sentry_param_loader] point pair must be an array of exactly 2 points");
+    }
+    return std::make_pair(pointFromXmlRpc(cfg[0]), pointFromXmlRpc(cfg[1]));
+  }
+
+  void hole_line_param_load()
+  {
+    ros::NodeHandle auto_nh(bt_nh_,"auto");
+    XmlRpc::XmlRpcValue hole_cfg;
+    if (!auto_nh.getParam("hole_line_yaw",hole_cfg))
+    {
+      throw std::runtime_error("[sentry_param_loader] missing param [auto/hole_line_yaw]");
+    }
+    if (hole_cfg.getType() != XmlRpc::XmlRpcValue::TypeStruct)
+    {
+      throw std::runtime_error("[sentry_param_loader] param [auto/hole_line_yaw] must be a map(struct)");
+    }
+
+    std::unordered_map<std::string, std::pair<geometry_msgs::Point, geometry_msgs::Point>> hole_lines;
+    std::unordered_map<std::string, std::pair<geometry_msgs::Point, geometry_msgs::Point>> hole_door_lines;
+    std::unordered_map<std::string, double> hole_line_yaws;
+    for (const auto& hole : hole_cfg)
+    {
+      if (!(hole.second.hasMember("half_points") && hole.second.hasMember("door_line")))
+      {
+        throw std::runtime_error("[sentry_param_loader] hole [" + hole.first +
+                                 "] must have both [half_points] and [door_line]");
+      }
+      const std::string name = hole.first;
+      const std::pair<geometry_msgs::Point, geometry_msgs::Point> half_points =
+        pointPairFromXmlRpc(hole.second["half_points"]);
+      hole_lines.insert(std::make_pair(name, half_points));
+      hole_door_lines.insert(std::make_pair(name, pointPairFromXmlRpc(hole.second["door_line"])));
+      hole_line_yaws.insert(std::make_pair(name, std::atan2(half_points.second.y - half_points.first.y,
+                                                            half_points.second.x - half_points.first.x)));
+    }
+
+    blackboard_->set<std::unordered_map<std::string, std::pair<geometry_msgs::Point, geometry_msgs::Point>>>("hole_lines",hole_lines);
+    blackboard_->set<std::unordered_map<std::string, std::pair<geometry_msgs::Point, geometry_msgs::Point>>>("hole_door_lines",hole_door_lines);
+    blackboard_->set<std::unordered_map<std::string, double>>("hole_line_yaws",hole_line_yaws);
+  }
+
   void get_region_key_points() //用于下面的多边形
   {
 
     ros::NodeHandle auto_nh(bt_nh_,"auto");
     XmlRpc::XmlRpcValue region_key_points;
-    ROS_ASSERT(auto_nh.getParam("region_key_points",region_key_points) == true);
+    if (!auto_nh.getParam("region_key_points",region_key_points))
+    {
+      throw std::runtime_error("[sentry_param_loader] missing param [auto/region_key_points]");
+    }
     for (int i = 0; i < region_key_points.size(); i++)
     {
       geometry_msgs::PointStamped region_key_point;
@@ -260,10 +350,18 @@ public:
 
     for (const auto& zone : zones)
     {
-      ROS_ASSERT(zone.second.hasMember("position") and
-                 zone.second.hasMember("pos_detection_polygon"));
-      ROS_ASSERT(zone.second["position"].getType() == XmlRpc::XmlRpcValue::TypeArray and
-                 zone.second["pos_detection_polygon"].getType() == XmlRpc::XmlRpcValue::TypeArray);
+      if (!(zone.second.hasMember("position") and
+            zone.second.hasMember("pos_detection_polygon")))
+      {
+        throw std::runtime_error("[sentry_param_loader] zone [" + zone.first +
+                                 "] must have both [position] and [pos_detection_polygon]");
+      }
+      if (!(zone.second["position"].getType() == XmlRpc::XmlRpcValue::TypeArray and
+            zone.second["pos_detection_polygon"].getType() == XmlRpc::XmlRpcValue::TypeArray))
+      {
+        throw std::runtime_error("[sentry_param_loader] zone [" + zone.first +
+                                 "] : [position] and [pos_detection_polygon] must be arrays");
+      }
       std::vector<geometry_msgs::PoseStamped> points;
       for (int i = 0; i < zone.second["position"].size(); ++i)
       {
@@ -320,7 +418,10 @@ public:
   {
     std::string color;
     bt_nh_.getParam("robot_color",color);
-    ROS_ASSERT(color == "blue" || color == "red");
+    if (color != "blue" && color != "red")
+    {
+      throw std::runtime_error("[sentry_param_loader] robot_color must be \"blue\" or \"red\", got [" + color + "]");
+    }
     blackboard_->set<std::string>("robot_color",color);
   }
 
@@ -350,13 +451,17 @@ public:
     blackboard_->set<bool>("is_need_aim_base",false);
     blackboard_->set<bool>("is_need_get_bullet",false);
     blackboard_->set<types::EnemyInvincibleTable>("enemy_invincible_table", types::EnemyInvincibleTable{});
+    blackboard_->set<bool>("is_across_hole",false);
   }
 
   void posture_param_load()
   {
     ros::NodeHandle posture_nh(bt_nh_, "posture_manager");
     std::string road_area_name;
-    ROS_ASSERT(posture_nh.getParam("road_area_name", road_area_name));
+    if (!posture_nh.getParam("road_area_name", road_area_name))
+    {
+      throw std::runtime_error("[sentry_param_loader] missing param [posture_manager/road_area_name]");
+    }
     blackboard_->set<std::string>("road_area_name", road_area_name);
   }
 
@@ -368,7 +473,10 @@ public:
 
     ros::NodeHandle pose_sanity_nh(bt_nh_,"pose_sanity");
     std::vector<double> map_bounds;
-    ROS_ASSERT(pose_sanity_nh.getParam("map_bounds",map_bounds) == true);
+    if (!pose_sanity_nh.getParam("map_bounds",map_bounds))
+    {
+      throw std::runtime_error("[sentry_param_loader] missing param [pose_sanity/map_bounds]");
+    }
     blackboard_->set<std::vector<double>>("map_bounds",map_bounds);
   }
 

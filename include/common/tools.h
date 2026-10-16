@@ -37,9 +37,12 @@
 #include <XmlRpcValue.h>
 #include <common/types.h>
 #include <rm_common/ori_tool.h>
+#include <unordered_set>
+#include <unordered_map>
 
 #include "dx_track_switch_caller.h"
 #include "common/patrol_retry_cooldown.h"
+#include <dx_map_server/SegmentCrossesObstacle.h>
 
 namespace perception
 {
@@ -88,6 +91,7 @@ namespace tools
       std::unique_ptr<rm_common::GimbalCommandSender> gimbal_command_sender_;
       std::unique_ptr<rm_common::ShooterCommandSender> shooter_command_sender_;
       std::unique_ptr<rm_common::Vel2DCommandSender> vel_2d_command_sender_;
+      std::unique_ptr<rm_common::BasePitchCommandSender> base_pitch_command_sender_;
     };
 
     CmdTools(ros::NodeHandle& nh, BT::Blackboard& blackboard);
@@ -114,6 +118,12 @@ namespace tools
 
     void setStackGimbalMode(int mode);
 
+    /**@brief 折叠(base_pitch zipped)期间强制云台走 TRAJ：pitch 压到 zipped_pitch，yaw 沿用指令里的 traj_yaw
+     *@param enable 是否开启
+     *@param yaw 上游不是 TRAJ 时用来兜底的当前实际 yaw(odom 下的 yaw 帧角)
+     * **/
+    void setZippedPitchHold(bool enable, double yaw);
+
     void setStackGimbalRate(double scale_base_yaw, double scale_yaw, double scale_pitch);
 
     void setStackGimbalPoint();
@@ -137,6 +147,9 @@ namespace tools
     tf2_ros::Buffer tf_buffer_;
     tf2_ros::TransformListener tf_listener_;
     BT::Blackboard& blackboard_;
+    bool zipped_pitch_hold_enable_{false};
+    double zipped_pitch_hold_yaw_{0.0};
+    double zipped_pitch_{0.0};
     //  std::deque<std::pair<geometry_msgs::PoseStamped, geometry_msgs::PoseStamped>> goal_deque;
   };
 
@@ -199,7 +212,7 @@ namespace tools
     };
 
     NavigationTools(BT::Blackboard& blackboard, perception::Subscriber& subscriber, perception::TfAccessor& tf_viewer,
-                    CmdTools& cmd_tools, PlannerTools& planner_tools);
+                    CmdTools& cmd_tools, PlannerTools& planner_tools, ros::NodeHandle& bt_nh);
 
     actionlib::SimpleActionClient<mbf_msgs::MoveBaseAction>* getMbfClient() const;
 
@@ -227,15 +240,42 @@ namespace tools
     bool isPointInPolygon(const geometry_msgs::Point& point,
                           const std::vector<geometry_msgs::PointStamped>& polygon);
 
-    [[nodiscard]] std::string determinePolygonInWhich(const geometry_msgs::Point& point);
+    [[nodiscard]] std::unordered_set<std::string> determinePolygonsInWhich(const geometry_msgs::Point& point);
 
     /**@brief 用于获取Track所标记的目标在地图上面的位置，并给mbf发送该位置坐标用于追击敌人
      * **/
     bool chase();
 
+    /**@brief 在目标点周围圆环上找一个"目标->该点"不穿障碍的追击点
+     *@return 可用的追击点(map 系)；找不到时回退为目标点本身
+     * 另外会写 res_：res_.move_point 同返回值，res_.is_block_on_line 表示"目标->机器人"直线是否受阻
+     * **/
+    geometry_msgs::Point getChasePoint(const geometry_msgs::Point& target_point, const geometry_msgs::Point& robot_point);
+
+    /**@brief 调 dx_map_server 判断 map 系线段是否穿过障碍(任一端点界外按障碍处理)
+     * **/
+    bool segmentCrossesObstacle(double x1, double y1, double x2, double y2);
+
     /**@brief 用于在退出追击逻辑的时候重置记录的目标在地图上面的位置
      * **/
     void resetLastTargetAtMap();
+
+    /**@brief 给两个路径点，判定其是否穿过洞口
+     *@param point1 路径点1
+     *@param point2 路径点2
+     * **/
+    [[nodiscard]]bool detectIsPassingHole(const geometry_msgs::Point &point1 , const geometry_msgs::Point &point2);
+
+    /**@brief 用规划路径判定是否需要过洞，以及需要穿过哪个洞、是正向还是反向
+     *@param path 规划路径(map 系,首点为当前位置,末点为目标)
+     *@param robot_color 己方颜色(blue/red)
+     *@param hole_name 输出：需要穿过的洞名
+     *@param is_forward_hole 输出：true 表示从己方半场去到对方半场
+     *@return true 表示需要过洞(此时 hole_name / is_forward_hole 有效)
+     * **/
+    [[nodiscard]]bool determineHoleToCross(const std::vector<geometry_msgs::Point>& path,
+                                           const std::string& robot_color,
+                                           std::string& hole_name, bool& is_forward_hole);
 
   private:
     bool checkMbfClientState();
@@ -261,6 +301,7 @@ namespace tools
     double chase_freq_;
     double chase_distance_ = 2.0;
     double chase_tolerance_ = 0.5;
+    std::vector<double> slow_gyro_velocity_{1.4, 3.0, 1.7}; //[scale, period, bias] 小陀螺曲线参数，来自黑板 standby_velocity
     CmdTools& cmd_tools_;
     int patrol_sequential_index_ = -1;
     std::string last_patrol_area_name_{};
@@ -268,9 +309,15 @@ namespace tools
     bool has_determined_goal_ = false; //本轮巡航目标是否已定（锁定 index，防止每 tick 重复累加导致跳点/重复点）
     std::unordered_map<std::string, std::vector<geometry_msgs::PoseStamped>> all_zones;
     std::unordered_map<std::string, std::vector<geometry_msgs::PointStamped>> pos_detection_polygons;
+    [[nodiscard]] static bool segmentsCross(const geometry_msgs::Point& a1, const geometry_msgs::Point& a2,
+                                            const geometry_msgs::Point& b1, const geometry_msgs::Point& b2);
+
+    std::unordered_map<std::string, std::pair<geometry_msgs::Point, geometry_msgs::Point>> hole_half_points_;
+    std::unordered_map<std::string, std::pair<geometry_msgs::Point, geometry_msgs::Point>> hole_door_lines_;
     geometry_msgs::PointStamped track_point_;
     geometry_msgs::PointStamped last_target_at_map_;
-    ros::ServiceClient service_client_;
+    ros::ServiceClient segment_crosses_obstacle_client_;
+    service_processor::SearchEnablePoint::Response res_;
     PlannerTools& planner_tools_;
   };
 

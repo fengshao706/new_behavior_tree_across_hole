@@ -57,7 +57,8 @@ namespace manual
       cmd_tools_.getSenders()->vel_2d_command_sender_->setLinearYVel(is_gyro
                                                      ? -subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_r_x * gyro_move_reduction_
                                                      : -subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_r_x);
-      cmd_tools_.getSenders()->chassis_command_sender_->power_limit_->updateState(rm_common::PowerLimit::NORMAL);
+      cmd_tools_.getSenders()->chassis_command_sender_->power_limit_->updateState(rm_common::PowerLimit::BURST);
+
       cmd_tools_.getSenders()->chassis_command_sender_->getMsg()->command_source_frame = "yaw";
       cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(time, is_gyro);
       cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(time);
@@ -82,7 +83,7 @@ namespace manual
   class ManualSendGimbalCmd : public BT::StatefulActionNode
   {
   public:
-    ManualSendGimbalCmd(const std::string &name , const BT::NodeConfig &config , tools::CmdTools &cmd_tools , perception::Subscriber &subscriber) : StatefulActionNode(name , config) , cmd_tools_(cmd_tools), subscriber_(subscriber)
+    ManualSendGimbalCmd(const std::string &name , const BT::NodeConfig &config , tools::CmdTools &cmd_tools , perception::Subscriber &subscriber ,perception::TfAccessor &tf_accessor) : StatefulActionNode(name , config) , cmd_tools_(cmd_tools), subscriber_(subscriber) ,tf_accessor_(tf_accessor)
     {
 
     }
@@ -94,11 +95,28 @@ namespace manual
 
     BT::NodeStatus onRunning() override
     {
+      geometry_msgs::TransformStamped pitch2yaw;
+      try
+      {
+        pitch2yaw = tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::YAW,perception::TfAccessor::FrameId::PITCH); //TODO:需要确认云台括扑
+      }
+      catch (tf2::TransformException& ex)
+      {
+        ROS_WARN_THROTTLE(0.5, "%s", ex.what());
+      }
+      double roll_temp, pitch, yaw_temp;
+      quatToRPY(pitch2yaw.transform.rotation, roll_temp, pitch, yaw_temp);
+
       ros::Time time = ros::Time::now();
       if (subscriber_.msgGetter<rm_msgs::TrackData>(perception::Subscriber::TopicId::TRACK_DATA).message.id == 0 || subscriber_.msgGetter<rm_msgs::ShootCmd>(perception::Subscriber::TopicId::SHOOT_CMD).message.mode == 0)
       {
+        double scale_pitch = 0.0;
+        if (cmd_tools_.getSenders()->base_pitch_command_sender_->getIsZipped() == false)
+        {
+          scale_pitch = -subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_l_y;
+        }
         cmd_tools_.setStackGimbalMode(rm_msgs::GimbalCmd::RATE);
-        cmd_tools_.setStackGimbalRate(-subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_l_x, -subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_l_x, -subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_l_y);
+        cmd_tools_.setStackGimbalRate(-subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_l_x, -subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_l_x, scale_pitch);
         if (cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->mode == rm_msgs::GimbalCmd::RATE)
           cmd_tools_.getSenders()->chassis_command_sender_->setFollowVelDes(
             cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->rate_yaw);
@@ -123,6 +141,7 @@ namespace manual
   private:
     tools::CmdTools &cmd_tools_;
     perception::Subscriber &subscriber_;
+    perception::TfAccessor &tf_accessor_;
   };
 
   class ManualSendShooterCmd : public BT::StatefulActionNode
@@ -143,6 +162,7 @@ namespace manual
       ros::Time now_time = ros::Time::now();
       if (subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.s_l == rm_msgs::DbusData::UP)
       {
+        cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(false);
         if (now_time.toSec() - last_time_.toSec() > 0.00001 || continue_shoot_)
         {
           if (one_shoot_)
@@ -159,9 +179,18 @@ namespace manual
         continue_shoot_ = false;
         one_shoot_ = false;
         if (subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.s_l == rm_msgs::DbusData::MID)
+        {
           cmd_tools_.getSenders()->shooter_command_sender_->setMode(rm_msgs::ShootCmd::READY);
+          cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(false);
+          cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
+        }
         else
+        {
           cmd_tools_.getSenders()->shooter_command_sender_->setMode(rm_msgs::ShootCmd::STOP);
+          cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(true);
+          cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
+        }
+
       }
 
       cmd_tools_.getSenders()->shooter_command_sender_->checkError(ros::Time::now());
@@ -172,6 +201,7 @@ namespace manual
     void onHalted() override
     {
       cmd_tools_.getSenders()->shooter_command_sender_->setZero();
+      cmd_tools_.getSenders()->base_pitch_command_sender_->setZero();
     }
 
   private:
