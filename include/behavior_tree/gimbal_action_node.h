@@ -113,14 +113,23 @@ namespace gimbal
 
     BT::NodeStatus onStart() override
     {
-      geometry_msgs::TransformStamped back_camera2map = tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::MAP , perception::TfAccessor::FrameId::BACK_CAMERA_OPTICAL_FRAME);
-      geometry_msgs::PointStamped target2back;
-      target2back.header.frame_id = "back_camera_optical_frame";
-      target2back.point.x = subscriber_.msgGetter<rm_msgs::TargetDetectionArray>(perception::Subscriber::TopicId::BACK_CAMERA_DETECTION_DATA).message.detections[0].pose.position.x;
-      target2back.point.y = subscriber_.msgGetter<rm_msgs::TargetDetectionArray>(perception::Subscriber::TopicId::BACK_CAMERA_DETECTION_DATA).message.detections[0].pose.position.y;
-      target2back.point.z = subscriber_.msgGetter<rm_msgs::TargetDetectionArray>(perception::Subscriber::TopicId::BACK_CAMERA_DETECTION_DATA).message.detections[0].pose.position.z;
-      tf2::doTransform(target2back, back_of_map_, back_camera2map); //获取目标在map上面的位置
-      return BT::NodeStatus::SUCCESS;
+      geometry_msgs::TransformStamped odom2map;
+      try
+      {
+        odom2map = tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::MAP , perception::TfAccessor::FrameId::ODOM);
+      }catch (tf2::TransformException &ex)
+      {
+        ROS_ERROR("Can not get back_camera_optical_frame to odom !!!");
+        return BT::NodeStatus::FAILURE;
+      }
+
+      geometry_msgs::PointStamped target2odom;
+      target2odom.header.frame_id = "odom";
+      target2odom.point.x = subscriber_.msgGetter<rm_msgs::BackData>(perception::Subscriber::TopicId::BACK_DATA).message.targets[0].position.x;
+      target2odom.point.y = subscriber_.msgGetter<rm_msgs::BackData>(perception::Subscriber::TopicId::BACK_DATA).message.targets[0].position.y;
+      target2odom.point.z = subscriber_.msgGetter<rm_msgs::BackData>(perception::Subscriber::TopicId::BACK_DATA).message.targets[0].position.z;
+      tf2::doTransform(target2odom, back_of_map_, odom2map); //获取目标在odom上面的位置
+      return BT::NodeStatus::RUNNING;
     }
 
     BT::NodeStatus onRunning() override

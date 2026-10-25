@@ -309,7 +309,7 @@ namespace chassis
   class GotoReturnBloodArea : public BT::StatefulActionNode
   {
   public:
-    GotoReturnBloodArea(const std::string & name ,const BT::NodeConfig & config , BT::Blackboard & blackboard , tools::NavigationTools &navigation_tools) : BT::StatefulActionNode(name,config) , blackboard_(blackboard) , navigation_tools_(navigation_tools)
+    GotoReturnBloodArea(const std::string & name ,const BT::NodeConfig & config , BT::Blackboard & blackboard , tools::NavigationTools &navigation_tools , tools::CmdTools &cmd_tools , tools::GimbalTools &gimbal_tools) : BT::StatefulActionNode(name,config) , blackboard_(blackboard) , navigation_tools_(navigation_tools) , cmd_tools_(cmd_tools) , gimbal_tools_(gimbal_tools)
     {
 
     }
@@ -322,13 +322,21 @@ namespace chassis
     BT::NodeStatus onStart() override
     {
       robot_color=blackboard_.get<std::string>("robot_color");
-      target_area_name = "supply_area";
+      target_area_name = robot_color + "_supply_area";
       return BT::NodeStatus::RUNNING;
     }
 
     BT::NodeStatus onRunning() override
     {
-      navigation_tools_.patrol(navigation_tools_.getPatrolPoint(target_area_name,false),5,false,false,true);
+      if (navigation_tools_.stepHoleCrossing())
+      {
+        return BT::NodeStatus::RUNNING;
+      }
+      cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(false);
+      cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
+      cmd_tools_.setZippedPitchHold(false, 0.0);
+      gimbal_tools_.yawSlowRoundStep();
+      navigation_tools_.patrol(navigation_tools_.getPatrolPoint(target_area_name,false),2,false,true,true);
       ROS_INFO_THROTTLE(0.5,"GotoReturnBloodArea");
       return BT::NodeStatus::RUNNING;
     }
@@ -337,6 +345,9 @@ namespace chassis
     {
       navigation_tools_.getMbfClient()->cancelGoal();
       navigation_tools_.resetPatrolState();
+      cmd_tools_.getSenders()->vel_2d_command_sender_->setZero();
+      cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(ros::Time::now());
+      cmd_tools_.getSenders()->gimbal_command_sender_->setZero();
     }
 
   private:
@@ -344,6 +355,8 @@ namespace chassis
     std::string robot_color;
     std::string target_area_name;
     tools::NavigationTools &navigation_tools_;
+    tools::CmdTools &cmd_tools_;
+    tools::GimbalTools &gimbal_tools_;
   };
 
   class PatrolHoleUpArea : public BT::StatefulActionNode
@@ -652,7 +665,7 @@ namespace chassis
   class PatrolTestArea : public BT::StatefulActionNode
   {
   public:
-    PatrolTestArea(const std::string & name ,const BT::NodeConfig & config  , tools::NavigationTools &navigation_tools , tools::PlannerTools &planner_tools , tools::CmdTools &cmd_tools) : BT::StatefulActionNode(name,config)  , navigation_tools_(navigation_tools) , planner_tools_(planner_tools) , cmd_tools_(cmd_tools)
+    PatrolTestArea(const std::string & name ,const BT::NodeConfig & config  , tools::NavigationTools &navigation_tools , tools::PlannerTools &planner_tools , tools::CmdTools &cmd_tools , tools::GimbalTools &gimbal_tools) : BT::StatefulActionNode(name,config)  , navigation_tools_(navigation_tools) , planner_tools_(planner_tools) , cmd_tools_(cmd_tools) , gimbal_tools_(gimbal_tools)
     {
 
     }
@@ -664,15 +677,22 @@ namespace chassis
 
     BT::NodeStatus onStart() override
     {
-      target_area_name = "test_area";
+      target_area_name = "middle_area";
       return BT::NodeStatus::RUNNING;
     }
 
     BT::NodeStatus onRunning() override
     {
       ROS_INFO_THROTTLE(0.5,"PatrolTestArea");
-      planner_tools_.setLimitVelAndSlideWindow(8.2,0.2);
-      navigation_tools_.patrol(navigation_tools_.getPatrolPoint(target_area_name,true),5.0,false,false,true);
+      if (navigation_tools_.stepHoleCrossing())
+      {
+        return BT::NodeStatus::RUNNING;
+      }
+      cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(false);
+      cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
+      cmd_tools_.setZippedPitchHold(false, 0.0);
+      gimbal_tools_.yawSlowRoundStep();
+      navigation_tools_.patrol(navigation_tools_.getPatrolPoint(target_area_name,true),5.0,false,true,true);
       return BT::NodeStatus::RUNNING;
     }
 
@@ -683,6 +703,7 @@ namespace chassis
       navigation_tools_.resetPatrolState();
       cmd_tools_.getSenders()->vel_2d_command_sender_->setZero();
       cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(ros::Time::now());
+      cmd_tools_.getSenders()->gimbal_command_sender_->setZero();
     }
 
   private:
@@ -691,6 +712,7 @@ namespace chassis
     tools::NavigationTools &navigation_tools_;
     tools::PlannerTools &planner_tools_;
     tools::CmdTools &cmd_tools_;
+    tools::GimbalTools &gimbal_tools_;
   };
 
   class GotoTrapezoidArea : public BT::StatefulActionNode

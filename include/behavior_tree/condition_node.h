@@ -14,6 +14,7 @@
 #include "common/invincible_detection.h"
 #include "common/chase_policy.h"
 #include "common/aim_buff_flow.h"
+#include <rm_msgs/BackData.h>
 
 namespace condition_node
 {
@@ -569,6 +570,11 @@ namespace condition_node
 
     BT::NodeStatus tick() override
     {
+      if (ros::Time::now() - last_inverse_time_ < ros::Duration(0.3))
+      {
+        return BT::NodeStatus::SUCCESS;
+      }
+
       std::vector<uint8_t> aim_priority;
       if (!getInput<std::vector<uint8_t>>("aim_priority", aim_priority))
       {
@@ -576,8 +582,14 @@ namespace condition_node
         return BT::NodeStatus::FAILURE;
       }
 
-      const auto& detections = subscriber_.msgGetter<rm_msgs::TargetDetectionArray>(
-          perception::Subscriber::TopicId::BACK_CAMERA_DETECTION_DATA).message.detections;
+      const auto& detections = subscriber_.msgGetter<rm_msgs::BackData>(
+          perception::Subscriber::TopicId::BACK_DATA).message.targets;
+
+      if (detections.empty() || (ros::Time::now() - subscriber_.msgGetter<rm_msgs::BackData>(
+          perception::Subscriber::TopicId::BACK_DATA).stamp).toSec() > 1.0)
+      {
+        return BT::NodeStatus::FAILURE;
+      }
 
       int candidate_id = 0;
       uint8_t candidate_priority = 0;
@@ -612,6 +624,7 @@ namespace condition_node
         ROS_INFO_THROTTLE(0.5, "[BT] IsNeedInverseGimbal: back_id=%d prio=%d > track_id=%d prio=%d",
                           candidate_id, static_cast<int>(candidate_priority),
                           track_id, static_cast<int>(track_priority));
+        last_inverse_time_ = ros::Time::now();
         return BT::NodeStatus::SUCCESS;
       }
       return BT::NodeStatus::FAILURE;
@@ -619,6 +632,7 @@ namespace condition_node
 
   private:
     perception::Subscriber& subscriber_;
+    ros::Time last_inverse_time_;
   };
 
   class IsTargetEffective : public BT::ConditionNode
@@ -629,9 +643,20 @@ namespace condition_node
     {
     }
 
+    static BT::PortsList providedPorts()
+    {
+      return {BT::OutputPort<bool>("is_track_lock_gimbal")}; //用于在进入track模式的时候锁定云台不再自转
+    }
+
     BT::NodeStatus tick() override
     {
       auto track_id = subscriber_.msgGetter<rm_msgs::TrackData>(perception::Subscriber::TopicId::TRACK_DATA).message.id;
+
+      if (track_id != 0)
+      {
+
+      }
+
       return track_id != 0 ? BT::NodeStatus::SUCCESS : BT::NodeStatus::FAILURE;
     }
 
@@ -766,7 +791,8 @@ namespace condition_node
         }
       };
 
-      bool ally_in_target_area = false;
+      // bool ally_in_target_area = false;
+      bool ally_in_middle_area = false;
       for (const types::RobotType t : { types::RobotType::HERO, types::RobotType::ENGINEER,
                                         types::RobotType::STANDARD_3, types::RobotType::STANDARD_4 })
       {
@@ -780,22 +806,28 @@ namespace condition_node
         point.z = 0.0;
 
         const std::unordered_set<std::string> ally_area_names = navigation_tools_.determinePolygonsInWhich(point);
-        bool ally_shares_target_area = false;
-        for (const auto& ally_area_name : ally_area_names)
+        if (ally_area_names.count("middle_area") != 0)
         {
-          if (chase_gate_input.target_area_names.count(ally_area_name) != 0)
-          {
-            ally_shares_target_area = true;
-            break;
-          }
-        }
-        if (ally_shares_target_area) //己方机器人所处的区域和目标追击区域相同
-        {
-          ally_in_target_area = true;
+          ally_in_middle_area = true;
           break;
         }
+        // bool ally_shares_target_area = false;
+        // for (const auto& ally_area_name : ally_area_names)
+        // {
+        //   if (chase_gate_input.target_area_names.count(ally_area_name) != 0)
+        //   {
+        //     ally_shares_target_area = true;
+        //     break;
+        //   }
+        // }
+        // if (ally_shares_target_area) //己方机器人所处的区域和目标追击区域相同
+        // {
+        //   ally_in_target_area = true;
+        //   break;
+        // }
       }
-      chase_gate_input.ally_in_target_area = ally_in_target_area;
+      // chase_gate_input.ally_in_target_area = ally_in_target_area;
+      chase_gate_input.ally_in_middle_area = ally_in_middle_area;
 
       std::vector<chase_policy::ChaseRestrictedZoneConfig> restricted_zone_configs;
       getInput<std::vector<chase_policy::ChaseRestrictedZoneConfig>>("chase_restricted_zones", restricted_zone_configs);

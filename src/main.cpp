@@ -18,6 +18,7 @@
 #include "common/dx_track_switch_caller.h"
 #include <behaviortree_cpp/loggers/bt_file_logger_v2.h>
 #include <chrono>
+#include "common/multi_hole_decision.h"
 
 #ifndef PROJECT_ROOT_DIR
 #define PROJECT_ROOT_DIR ""
@@ -74,7 +75,7 @@ int main(int argc,char * argv[])
   tools::MiniMapTools mini_map_tools(*blackboard , publisher , subscriber);
   perception::TfAccessor tf_accessor(bt_nh,subscriber);
   tools::GimbalTools gimbal_tools(tf_accessor,cmd_tools,bt_nh);
-  tools::NavigationTools navigation_tools(*blackboard ,subscriber,tf_accessor,cmd_tools,planner_tools,bt_nh);
+  tools::NavigationTools navigation_tools(*blackboard ,subscriber,tf_accessor,cmd_tools,planner_tools,gimbal_tools,bt_nh);
 
   auto nav_goal_sub = setupRvizNavGoalForwarder(nh, navigation_tools);
 
@@ -105,15 +106,49 @@ int main(int argc,char * argv[])
   BT::FileLogger2 logger2(tree,log_path);
 
   BT::Groot2Publisher groot2_publisher(tree,5555);
-  ros::Rate rate(500);
+  ros::Rate rate(50);
   ros::Publisher shinji_result_pub_ =
       bt_nh.advertise<geometry_msgs::TransformStamped>("/shinji/result", 1, false);
   ros::Time last_initialpose_stamp = subscriber.msgGetter<geometry_msgs::PoseWithCovarianceStamped>(
       perception::Subscriber::TopicId::RVIZ_2D_POSE).stamp;  // 启动时播种，避免启动即误发
   int test = 0;
+
+  // ros::Time last_tf_probe_time(0);
   while (ros::ok())
   {
     ros::spinOnce();
+
+    // // TF 滞后探针：把 map->base_link 拆成 map->odom 与 odom->base_link 分段看位姿与时间戳
+    // if (ros::Time::now() - last_tf_probe_time > ros::Duration(1.0))
+    // {
+    //   last_tf_probe_time = ros::Time::now();
+    //   const auto print_tf = [](const char* name, const geometry_msgs::TransformStamped& t, const ros::Time& now)
+    //   {
+    //     double roll = 0.0, pitch = 0.0, yaw = 0.0;
+    //     quatToRPY(t.transform.rotation, roll, pitch, yaw);
+    //     ROS_INFO("[tf] %-14s pos=(%.3f, %.3f, %.3f) rpy=(%.3f, %.3f, %.3f) stamp=%.3f age=%.3f", name,
+    //              t.transform.translation.x, t.transform.translation.y, t.transform.translation.z,
+    //              roll, pitch, yaw, t.header.stamp.toSec(), (now - t.header.stamp).toSec());
+    //   };
+    //   try
+    //   {
+    //     const auto map_base = tf_accessor.getTfTransform(perception::TfAccessor::FrameId::MAP,
+    //                                                      perception::TfAccessor::FrameId::BASE_LINK);
+    //     const auto map_odom = tf_accessor.getTfTransform(perception::TfAccessor::FrameId::MAP,
+    //                                                      perception::TfAccessor::FrameId::ODOM);
+    //     const auto odom_base = tf_accessor.getTfTransform(perception::TfAccessor::FrameId::ODOM,
+    //                                                       perception::TfAccessor::FrameId::BASE_LINK);
+    //     const ros::Time now = ros::Time::now();
+    //     print_tf("map->base_link", map_base, now);
+    //     print_tf("map->odom", map_odom, now);
+    //     print_tf("odom->base_link", odom_base, now);
+    //   }
+    //   catch (const tf2::TransformException& ex)
+    //   {
+    //     ROS_WARN("[tf] probe lookup failed: %s", ex.what());
+    //   }
+    // }
+
     tree.tickExactlyOnce();
     controller_tools.ControllerUpdate();
 

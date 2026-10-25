@@ -46,6 +46,7 @@
 #include <tf2_ros/transform_listener.h>
 #include "common/tools.h"
 #include <rm_msgs/SuperPowerCanData.h>
+#include <rm_msgs/BackData.h>
 
 namespace tools
 {
@@ -86,7 +87,7 @@ namespace perception{
       SHOOT_CMD_DATA,
       PLANNER_GOAL,
       ODOM_DATA,
-      BACK_CAMERA_DETECTION_DATA,
+      BACK_DATA,
       FRONT_CAMERA_DETECTION_DATA,
       RVIZ_2D_POSE,
       PLAN,
@@ -126,11 +127,11 @@ namespace perception{
       register_subscriber<rm_msgs::ShootCmd>(TopicId::SHOOT_CMD_DATA,"/controllers/shooter_controller/command");
       register_subscriber<geometry_msgs::PoseStamped>(TopicId::PLANNER_GOAL,"/move_base_simple/goal");
       register_subscriber<nav_msgs::Odometry>(TopicId::ODOM_DATA,"/odom");
-      register_subscriber<rm_msgs::TargetDetectionArray>(TopicId::BACK_CAMERA_DETECTION_DATA,"/detection_back");
+      register_subscriber<rm_msgs::BackData>(TopicId::BACK_DATA,"/auto_aim_back/back_target");
       register_subscriber<rm_msgs::TargetDetectionArray>(TopicId::FRONT_CAMERA_DETECTION_DATA,"/detection_front");
       register_subscriber<geometry_msgs::PoseWithCovarianceStamped>(TopicId::RVIZ_2D_POSE, "/initialpose");
       register_subscriber<nav_msgs::Path>(TopicId::PLAN,"/move_base_flex/DxGlobalPlanner/plan");
-      register_subscriber<rm_msgs::SuperPowerCanData>(TopicId::SUPER_POWER_CAN_DATA,"/rm_ecat_hw/SuperPower");
+      register_subscriber<rm_msgs::SuperPowerCanData>(TopicId::SUPER_POWER_CAN_DATA,"/rm_ecat_hw/superpower");
       initSubscriber();
     }
 

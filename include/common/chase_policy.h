@@ -28,6 +28,7 @@ namespace chase_policy
     std::unordered_set<std::string> staying_area_names;
     double present_game_time{0.0};
     bool ally_in_target_area{false}; // 敌方目标所在区域内有至少一个存活的我方机器人（Hero/工程/步兵，
+    bool ally_in_middle_area{false}; // 我方有机器人占领了中央增益点
     // 需 HP>0 且位置落在同一区域）——追击需友军同区呼应
     bool target_attackable{false}; // 目标当前可攻击（在 target_fresh 基础上叠加场地硬禁/生命状态判定）
   };
@@ -72,7 +73,9 @@ namespace chase_policy
         ros::Time::now().toSec() - chase_gate_input.last_track_time >= 0.0 &&
         ros::Time::now().toSec() - chase_gate_input.last_track_time <= chase_gate_input.max_continuation_sec))
       return false;
+    // return target_area_allowed && staying_area_allowed &&
+    //   chase_gate_input.target_attackable && chase_gate_input.ally_in_target_area;
     return target_area_allowed && staying_area_allowed &&
-      chase_gate_input.target_attackable && chase_gate_input.ally_in_target_area;
+      chase_gate_input.target_attackable && chase_gate_input.ally_in_middle_area;
   }
 } // namespace chase_policy

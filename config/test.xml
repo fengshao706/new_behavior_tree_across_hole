@@ -45,9 +45,12 @@
     <ReactiveFallback>
       <ReactiveIfThenElse>
         <IsNeedInverseGimbal aim_priority="{aim_priority}"/>
-        <RunForSeconds seconds="0.3">
+        <Parallel failure_count="1"
+                  success_count="-1">
           <InverseGimbal/>
-        </RunForSeconds>
+          <ChassisSlowGyro slow_gyro_vel_scale="1.5"
+                           slow_gyro_bias="2.0"/>
+        </Parallel>
         <AlwaysFailure/>
       </ReactiveIfThenElse>
       <ReactiveIfThenElse>
@@ -84,48 +87,15 @@
         <AlwaysFailure/>
       </ReactiveIfThenElse>
       <ReactiveIfThenElse>
-        <IsPassingHole robot_color="{robot_color}"
-                       hole_name="{hole_name}"
-                       is_forward_hole="{is_forward_hole}"
-                       is_across_hole="{is_across_hole}"/>
-        <SubTree ID="acrossHole"
-                 hole_name="{hole_name}"
-                 is_forward_hole="{is_forward_hole}"
-                 _autoremap="true"/>
-        <AlwaysFailure/>
-      </ReactiveIfThenElse>
-      <ReactiveIfThenElse>
         <IsSentryHpUrgent trigger_blood_return_hp="60"/>
-        <Parallel failure_count="1"
-                  success_count="-1">
-          <GotoReturnBloodArea is_need_get_bullet="{is_need_get_bullet}"/>
-          <SetBasePitchZipped zipped="false"/>
-          <YawSlowRound yaw_vel="-5.0"
-                        scan_range_circles="2"
-                        pitch_inside_vel="4.5"
-                        pitch_outside_vel="5.8"
-                        pitch_min="-0.40"
-                        pitch_max="0.01"
-                        breach_thresholds="0.1"/>
-        </Parallel>
+        <GotoReturnBloodArea is_need_get_bullet="{is_need_get_bullet}"/>
         <AlwaysFailure/>
       </ReactiveIfThenElse>
       <ReactiveIfThenElse>
         <IsTargetEffective/>
         <SubTree ID="chase"
                  _autoremap="true"/>
-        <Parallel failure_count="1"
-                  success_count="-1">
-          <PatrolTestArea/>
-          <SetBasePitchZipped zipped="false"/>
-          <YawSlowRound yaw_vel="-5.0"
-                        scan_range_circles="2"
-                        pitch_inside_vel="4.5"
-                        pitch_outside_vel="5.8"
-                        pitch_min="-0.40"
-                        pitch_max="0.01"
-                        breach_thresholds="0.1"/>
-        </Parallel>
+        <PatrolTestArea/>
       </ReactiveIfThenElse>
     </ReactiveFallback>
   </BehaviorTree>
@@ -197,7 +167,9 @@
         <ForceSuccess>
           <IsRemoteControlTurnOn/>
         </ForceSuccess>
-        <RemoteControlTurnOff/>
+        <ForceFailure>
+          <RemoteControlTurnOff/>
+        </ForceFailure>
       </ReactiveFallback>
       <IfThenElse>
         <ForceSuccess>
@@ -231,7 +203,8 @@
         </SequenceWithMemory>
         <Parallel failure_count="1"
                   success_count="-1">
-          <UpdatePowerState/>
+          <SubTree ID="updateState"
+                   _autoremap="true"/>
           <Sequence>
             <StartStateControllers/>
             <StartMainControllers/>
@@ -303,14 +276,16 @@
   </BehaviorTree>
 
   <BehaviorTree ID="updateState">
-    <ReactiveSequence>
+    <Parallel failure_count="1"
+              success_count="-1">
       <UpdateEnemyInvincibleState enemy_invincible_table="{enemy_invincible_table}"/>
       <UpdateAimPriority chassis_mode="{chassis_mode}"
                          robot_color="{robot_color}"
                          aim_priority="{aim_priority}"
                          enemy_invincible_table="{enemy_invincible_table}"/>
       <UpdatePowerState/>
-    </ReactiveSequence>
+      <UpdateHeatState/>
+    </Parallel>
   </BehaviorTree>
 
   <!-- Description of Node Models (used by Groot) -->
@@ -419,21 +394,6 @@
                editable="true">
       <input_port name="capture_status"
                   type="int"/>
-    </Condition>
-    <Condition ID="IsPassingHole"
-               editable="true">
-      <input_port name="robot_color"
-                  default="{robot_color}"
-                  type="std::string"/>
-      <output_port name="hole_name"
-                   default="{hole_name}"
-                   type="std::string"/>
-      <output_port name="is_forward_hole"
-                   default="{is_forward_hole}"
-                   type="bool"/>
-      <input_port name="is_across_hole"
-                  default="{is_across_hole}"
-                  type="bool"/>
     </Condition>
     <Condition ID="IsRefereeOnline"
                editable="true"/>
@@ -570,6 +530,8 @@
                    default="{enemy_invincible_table}"
                    type="types::EnemyInvincibleTable"/>
     </Action>
+    <Action ID="UpdateHeatState"
+            editable="true"/>
     <Action ID="UpdatePowerState"
             editable="true"/>
     <Action ID="VisionCalibrate"
@@ -591,13 +553,6 @@
       <input_port name="breach_thresholds"
                   type="double"/>
     </Action>
-    <SubTree ID="acrossHole"
-             editable="true">
-      <input_port name="hole_name"
-                  type="std::string"/>
-      <input_port name="is_forward_hole"
-                  type="bool"/>
-    </SubTree>
   </TreeNodesModel>
 
 </root>

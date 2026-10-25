@@ -164,10 +164,12 @@ public:
     cmd_tools_.getSenders()->gimbal_command_sender_->setZero();
     // cmd_tools_.union_cmd_sender_->double_barrel_cmd_sender_->setZero();
     cmd_tools_.getSenders()->shooter_command_sender_->setZero();
+    cmd_tools_.getSenders()->base_pitch_command_sender_->setZero();
     cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(now, false);
     cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(now);
     cmd_tools_.getSenders()->gimbal_command_sender_->sendCommand(now);
     cmd_tools_.getSenders()->shooter_command_sender_->sendCommand(now);
+    cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(now);
     navigation_tools_.getMbfClient()->cancelGoal();
     return BT::NodeStatus::SUCCESS;
   }
@@ -202,8 +204,7 @@ public:
       {
         ROS_INFO_STREAM_THROTTLE(0.5,
                                  "mbf client State:" << navigation_tools_.getMbfClient()->getState().isDone());
-        navigation_tools_.resetPatrolState();
-        navigation_tools_.getMbfClient()->cancelGoal();
+        navigation_tools_.abortHoleMission();
         ROS_INFO_THROTTLE(0.5, "enter manual");
       }
       state_ = "manual";
@@ -214,6 +215,10 @@ public:
     }
     else if (switch_state == rm_msgs::DbusData::DOWN)
     {
+      if (state_ != "idle" && navigation_tools_.isHoleMissionLocked())
+      {
+        navigation_tools_.abortHoleMission();
+      }
       state_ = "idle";
     }
     else
@@ -244,6 +249,7 @@ public:
     if (controller_tools_.getControllerManager())
     {
       controller_tools_.startMainController();
+      controller_tools_.startStateController();
       // idle 状态下不启动云台控制器，防止云台因 traj 初始值导致异常旋转
       controller_tools_.getControllerManager()->stopControllers(
           { "controllers/gimbal_controller"});
@@ -256,6 +262,8 @@ public:
     cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(ros::Time::now(), false);
     cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(true);
     cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
+    cmd_tools_.getSenders()->shooter_command_sender_->setMode(rm_msgs::ShootCmd::STOP);
+    cmd_tools_.getSenders()->shooter_command_sender_->sendCommand(ros::Time::now());
     rm_msgs::ManualToReferee manual_to_referee;
     manual_to_referee.stamp = ros::Time::now();
     manual_to_referee.power_limit_state = cmd_tools_.getSenders()->chassis_command_sender_->power_limit_->getState();
@@ -597,13 +605,13 @@ public:
 };
 
 
-class UpdateEnemyInvincibleState : public BT::SyncActionNode
+class UpdateEnemyInvincibleState : public BT::StatefulActionNode
 {
 public:
   UpdateEnemyInvincibleState(const std::string &name, const BT::NodeConfig &config,
                      invincible_detection::EnemyInvincibilityManager &enemy_hp_state_tracker,
                      perception::Subscriber &subscriber)
-    : SyncActionNode(name, config), enemy_hp_state_tracker_(enemy_hp_state_tracker), subscriber_(subscriber)
+    : StatefulActionNode(name, config), enemy_hp_state_tracker_(enemy_hp_state_tracker), subscriber_(subscriber)
   {
   }
 
@@ -612,7 +620,13 @@ public:
     return { BT::OutputPort<types::EnemyInvincibleTable>("enemy_invincible_table") };
   }
 
-  BT::NodeStatus tick() override
+  BT::NodeStatus onStart() override
+  {
+    onRunning();
+    return BT::NodeStatus::RUNNING;
+  }
+
+  BT::NodeStatus onRunning() override
   {
     const auto radar_hp = subscriber_.msgGetter<rm_msgs::RadarWirelessEnemyRobotHp>(
         perception::Subscriber::TopicId::RADAR_WIRELESS_ENEMY_ROBOT_HP);
@@ -636,7 +650,12 @@ public:
     table.aerial     = enemy_hp_state_tracker_.snapshot(5, now);
     table.sentry     = enemy_hp_state_tracker_.snapshot(6, now);
     setOutput("enemy_invincible_table", table);
-    return BT::NodeStatus::SUCCESS;
+    return BT::NodeStatus::RUNNING;
+  }
+
+  void onHalted() override
+  {
+
   }
 
 private:
@@ -644,10 +663,10 @@ private:
   perception::Subscriber &subscriber_;
 };
 
-class UpdateAimPriority : public BT::SyncActionNode
+class UpdateAimPriority : public BT::StatefulActionNode
   {
   public:
-    UpdateAimPriority(const std::string &name , const BT::NodeConfig &config , perception::TfAccessor &tf_accessor , perception::Subscriber &subscriber, perception::Publisher &publisher , tools::NavigationTools &navigation_tools) : SyncActionNode(name , config) , tf_accessor_(tf_accessor) , subscriber_(subscriber), publisher_(publisher) , navigation_tools_(navigation_tools)
+    UpdateAimPriority(const std::string &name , const BT::NodeConfig &config , perception::TfAccessor &tf_accessor , perception::Subscriber &subscriber, perception::Publisher &publisher , tools::NavigationTools &navigation_tools) : StatefulActionNode(name , config) , tf_accessor_(tf_accessor) , subscriber_(subscriber), publisher_(publisher) , navigation_tools_(navigation_tools)
     {
 
     }
@@ -660,7 +679,14 @@ class UpdateAimPriority : public BT::SyncActionNode
                 BT::OutputPort<std::vector<uint8_t>>("aim_priority")};
     }
 
-    BT::NodeStatus tick() override
+    BT::NodeStatus onStart() override
+    {
+      onRunning();
+      return BT::NodeStatus::RUNNING;
+    }
+
+
+    BT::NodeStatus onRunning() override
     {
       std::vector<uint8_t> aim_priority;
       int input_chassis_mode = getInput<int>("chassis_mode").value();
@@ -799,8 +825,14 @@ class UpdateAimPriority : public BT::SyncActionNode
       rm_msgs::PriorityArray priority_array;
       priority_array.rank_arr = aim_priority;
       publisher_.getPublishers()->aim_priority_pub_.publish(priority_array);
-      return BT::NodeStatus::SUCCESS;
+      return BT::NodeStatus::RUNNING;
     }
+
+    void onHalted() override
+    {
+
+    }
+
   private:
     perception::TfAccessor &tf_accessor_;
     perception::Subscriber &subscriber_;
@@ -863,15 +895,57 @@ private:
   BT::Blackboard &blackboard_;
 };
 
-class UpdatePowerState : public BT::SyncActionNode
+class UpdateHeatState : public BT::StatefulActionNode
 {
 public:
-  UpdatePowerState(const std::string &name , const BT::NodeConfig &config , tools::CmdTools &cmd_tools , perception::Subscriber &subscriber) : SyncActionNode(name , config) , cmd_tools_(cmd_tools) , subscriber_(subscriber)
+  UpdateHeatState(const std::string &name , const BT::NodeConfig &config , tools::CmdTools &cmd_tools , perception::Subscriber &subscriber) : StatefulActionNode(name , config) , cmd_tools_(cmd_tools) , subscriber_(subscriber)
   {
 
   }
 
-  BT::NodeStatus tick() override
+  BT::NodeStatus onStart() override
+  {
+    onRunning();
+    return BT::NodeStatus::RUNNING;
+  }
+
+  BT::NodeStatus onRunning() override
+  {
+    const rm_msgs::PowerHeatData power_heat_data = subscriber_.msgGetter<rm_msgs::PowerHeatData>(perception::Subscriber::TopicId::POWER_HEAT_DATA).message;
+    const rm_msgs::GameRobotStatus game_robot_status = subscriber_.msgGetter<rm_msgs::GameRobotStatus>(perception::Subscriber::TopicId::GAME_ROBOT_STATUS).message;
+    cmd_tools_.getSenders()->shooter_command_sender_->updatePowerHeatData(power_heat_data);
+    cmd_tools_.getSenders()->shooter_command_sender_->updateGameRobotStatus(game_robot_status);
+    cmd_tools_.getSenders()->shooter_command_sender_->updateRefereeStatus(
+      ros::Time::now() - game_robot_status.stamp < ros::Duration(5));
+
+    return BT::NodeStatus::RUNNING;
+  }
+
+  void onHalted() override
+  {
+
+  }
+
+private:
+  tools::CmdTools &cmd_tools_;
+  perception::Subscriber &subscriber_;
+};
+
+class UpdatePowerState : public BT::StatefulActionNode
+{
+public:
+  UpdatePowerState(const std::string &name , const BT::NodeConfig &config , tools::CmdTools &cmd_tools , perception::Subscriber &subscriber) : StatefulActionNode(name , config) , cmd_tools_(cmd_tools) , subscriber_(subscriber)
+  {
+
+  }
+
+  BT::NodeStatus onStart() override
+  {
+    onRunning();
+    return BT::NodeStatus::RUNNING;
+  }
+
+  BT::NodeStatus onRunning() override
   {
     rm_msgs::PowerHeatData power_heat_data = subscriber_.msgGetter<rm_msgs::PowerHeatData>(perception::Subscriber::TopicId::POWER_HEAT_DATA).message;
     rm_msgs::GameRobotStatus game_robot_status = subscriber_.msgGetter<rm_msgs::GameRobotStatus>(perception::Subscriber::TopicId::GAME_ROBOT_STATUS).message;
@@ -880,7 +954,12 @@ public:
     cmd_tools_.getSenders()->chassis_command_sender_->updateGameRobotStatus(game_robot_status);
     cmd_tools_.getSenders()->chassis_command_sender_->updateCapacityData(super_power_can_data);
     cmd_tools_.getSenders()->chassis_command_sender_->updateRefereeStatus(ros::Time::now() - game_robot_status.stamp < ros::Duration(5));
-    return BT::NodeStatus::SUCCESS;
+    return BT::NodeStatus::RUNNING;
+  }
+
+  void onHalted() override
+  {
+
   }
 
 private:

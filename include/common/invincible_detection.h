@@ -22,7 +22,7 @@
 
 namespace invincible_detection
 {
-  // 状态枚举复用 types.h（避免双源）；invincible_detection::EnemyInvincibleState 即 types::EnemyInvincibleState
+  // 状态枚举复用 types.h
   using EnemyInvincibleState = types::EnemyInvincibleState;
 
   /**@brief 无敌状态枚举值转字符串，供日志输出使用

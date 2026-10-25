@@ -27,9 +27,9 @@ rm_behavior_tree:
     neutral_cost: 40  #------------
     lethal_cost: 253  #-------------
     road_area_align_yaw: 0.0
-    road_area_align_yaw_tolerance: 0.06
-    road_area_align_angular_vel: 0.4
-    road_area_align_timeout: 5.0   # 起伏路段区对齐超时，超时未对准则放弃返回 FAILURE
+    road_area_align_yaw_tolerance: 0.18
+    road_area_align_angular_vel: 2.0
+    road_area_align_timeout: 8.0   # 起伏路段区对齐超时，超时未对准则放弃返回 FAILURE
 
   auto:
     #hero(5),engineer(3->0),standard3(2<->4),standard4,standard5,outpost(5),sentry(0->3),base
@@ -61,9 +61,9 @@ rm_behavior_tree:
     enable_capacitor_strategy: true
 
     hole_line_yaw: #half_points:第一个点为红色方半场,第二个点为蓝色方半场(选目标点+算对齐角); door_line:洞口平面两点(仅用于过洞相交判定)
-      hole1:
-        half_points: [ [ 5.747, 4.682 , 0.000 ], [ 5.758, 3.038, 0.000 ] ]
-        door_line: [ [ 5.162, 4.096, 0.000 ], [ 6.287, 4.085, 0.000 ] ] #需按洞口平面实测替换
+      blue_hole_area:
+        half_points: [ [ 5.151, 5.403 , 0.000 ], [ 3.458, 5.403, 0.000 ] ]
+        door_line: [ [ 4.322, 5.733, 0.000 ], [ 4.322, 5.011, 0.000 ] ] #需按洞口平面实测替换
 
     stair_and_slope:
       blue_stair_area:
@@ -94,454 +94,6 @@ rm_behavior_tree:
         ]
         virtual_walls: [
         ]
-
-
-    region_key_points: [
-      [ -1.668, -1.671, 0.003 ],    #1
-      [ -1.676, 0.295, 0.004 ],    #2
-      [ 0.310, -1.679, 0.002 ],     #3
-      [ 0.300, 0.301, 0.002 ],      #4
-      [ 6.284, -1.679, 0.003 ],     #5
-      [ 6.261, 10.255, 0.005 ],      #6
-      [ 4.301, 10.280, 0.007 ],      #7
-      [ 4.327, 8.318, 0.007 ],      #8
-      [ 6.269, 8.306, 0.005 ],      #9
-      [ -1.635, 10.243, 0.007 ],     #10
-      [ -1.628, 0.782, 0.006 ],     #11
-      [ 3.292, 0.791, 0.007 ],      #12
-      [ 3.308, 2.846, 0.001 ],      #13
-      [ -1.651, 2.841, 0.006 ],     #14
-      [ 6.286, 5.849, 0.005 ],      #15
-      [ 6.280, 7.849, 0.005 ],      #16
-      [ 1.294, 7.845, 0.004 ],      #17
-      [ 1.280, 5.846, 0.004 ],      #18
-      [ 0.819, 3.315, 0.004 ],      #19
-      [ 0.759, 5.872, 0.004 ],      #20
-      [ 3.815, 5.612, 0.003 ],      #21
-      [ 3.925, 3.329, 0.007 ],      #22
-      [ 2.846, 3.758, 0.003 ],      #23
-      [ 0.944, 4.996, 0.000 ],      #24
-      [ 3.609, 4.937, 0.000 ],      #25
-      [ 3.925, 3.329, 0.007 ],      #26
-      [ 3.815, 5.612, 0.003 ],      #27
-      [ 2.846, 3.758, 0.003 ],      #28
-      [ 1.294, 7.845, 0.004 ],      #29
-      [ 50.000, 50.000, 0.000 ],    #30 test-only mid_checking_area
-      [ 50.300, 50.000, 0.000 ],    #31
-      [ 50.300, 50.300, 0.000 ],    #32
-      [ 50.000, 50.300, 0.000 ],     #33
-      [ 0.143 , 1.663 , 0.000], #34
-      [ 0.173 , 0.154 , 0.000], #35
-      [ 4.011 , 0.144 , 0.000], #36
-      [ 3.991 , 1.643 , 0.000],  #37
-      [ 5.252 , 4.794 ,0.000], #38
-      [5.297 , 2.926 ,0.000], #39
-      [6.276 , 2.903 ,0.000], #40
-      [6.321 , 4.862 ,0.000] #41
-    ]
-    zones:
-      test_area:
-        position: [
-          [ 3.733 , 2.971 , 0.000 ],
-          [ 0.469 , -0.417 , 0.000 ],
-          [ 1.515 , 2.633 , 0.000 ],
-          [ 3.890 , -0.225 , 0.000],
-          [ 2.337 , 0.968 , 0.000]
-        ]
-        aim_direct: [
-          [ 4.908, -2.364, 70.0 ]
-        ]
-        pos_detection_polygon: [ 19,20,21,22 ]
-
-      hole1:
-        position: [
-        ]
-        aim_direct: [
-        ]
-        pos_detection_polygon: [ 38,39,40,41 ]
-
-      road_area:
-        position: []
-        aim_direct: []
-        pos_detection_polygon: [ 34,35,36,37 ]
-
-      supply_area:
-        position: [
-          [7.351,1.388,0.000]
-        ]
-        aim_direct: []
-        pos_detection_polygon: [ ]
-
-      blue_trapezoid_area:
-        position: [
-          [ 12.897 , 7.324, 0.000 ],
-          [ 12.840 , 1.824, 0.000 ]
-        ]
-        aim_direct: [
-          [ 4.908, -2.364, 70.0 ]
-        ]
-        pos_detection_polygon: [ 19,20,21,22 ]
-
-      blue_base_defence_area:
-        position: [
-          [ 12.897 , 7.324, 0.000 ],
-          [ 12.840 , 1.824, 0.000 ]
-        ]
-        aim_direct: [
-          [ 4.908, -2.364, 70.0 ]
-        ]
-        pos_detection_polygon: [ 19,20,21,22 ]
-
-      blue_fortress_area:
-        position: [
-          [ 12.897 , 7.324, 0.000 ],
-          [ 12.840 , 1.824, 0.000 ]
-        ]
-        aim_direct: [
-          [ 4.908, -2.364, 70.0 ]
-        ]
-        pos_detection_polygon: [ 19,20,21,22 ]
-
-      blue_engineer_invincible_area:
-        position: [ ]
-        aim_direct: [ ]
-        pos_detection_polygon: [ 19,20,21,22 ]
-
-      red_engineer_invincible_area:
-        position: [ ]
-        aim_direct: [ ]
-        pos_detection_polygon: [ 19,20,21,22 ]
-
-      middle_area:
-        position: [
-          #          [ 4.758, -2.214, 0.000 ],
-          #          [ 5.058, -2.214, 0.000 ],
-          #          [ 5.058, -2.514, 0.000 ],
-          #          [ 4.758, -2.514, 0.000 ],
-          #          [ 4.908, -2.364, 0.000 ]
-          [2.746, 3.858, 0.003],
-          [2.946, 3.858, 0.003],
-          [2.946, 3.658, 0.003],
-          [2.746, 3.658, 0.003],
-          [2.846, 3.758, 0.003]
-        ]
-        aim_direct: [
-          [ 4.908, -2.364, 70.0 ]
-        ]
-        pos_detection_polygon: [ 19,20,21,22 ]
-      test_two_point_patrol_area:
-        position: [
-          [ 2.746, 3.858, 0.000 ],
-          [ 2.946, 3.658, 0.000 ]
-        ]
-        aim_direct: [
-          [ 2.846, 3.758, 0.000 ]
-        ]
-        pos_detection_polygon: [ 19,20,21,22 ]
-
-      ######own_area######
-      own_supply_area:
-        position: [
-          [ 0.0, 0.0, 0.0 ]
-          #[ -0.140, 0.468, 0.000 ]
-        ]
-        aim_direct: [
-          [ 4.908, -2.364, 70.0 ]
-        ]
-        pos_detection_polygon: [ 1,2,3,4 ]
-      own_leisure_area:
-        position: [
-          [ 2.672, 1.132, 0.000 ],
-          [ 2.583, 0.229, 0.000 ],
-          [ 1.801, -0.568, 0.000 ],
-          [ 0.500, -1.388, 0.000 ]
-        ]
-        aim_direct: [
-          [ 4.908, -2.364, 70.0 ]
-        ]
-        pos_detection_polygon: [ 2,3,4,5,6,7,8 ]
-      own_attack_mid_robot_area:
-        position: [
-          [ 2.222, -3.572, 0.000 ],
-          [ 3.141, -3.839, 0.000 ],
-          [ 4.429, -4.109, 0.000 ],
-          [ 2.666, -2.953, 0.000 ]
-          #          [ 1.409, -2.633, 0.000 ],
-          #          [ 2.406, -3.271, 0.000 ],
-          #          [ 2.987, -3.217, 0.000 ],
-          #          [ 3.577, -3.194, 0.000 ]
-        ]
-        aim_direct: [
-          [ 4.908, -2.364, 70.0 ]
-        ]
-        pos_detection_polygon: [ 5,12,13,19,20,21,15 ]
-      own_protect_mid_robot_area:
-        position: [
-          [ 2.345, -2.615, 0.000 ],
-          [ 4.534, -0.754, 0.000 ],
-          [ 6.540, -1.034, 0.000 ],
-          [ 6.279, -2.311, 0.000 ],
-          [ 4.296, -4.124, 0.000 ]
-          #          [ 2.501, -2.332, 0.000 ],
-          #          [ 3.124, -1.496, 0.000 ],
-          #          [ 3.515, -0.507, 0.000 ],
-          #          [ 4.753, -0.151, 0.000 ],
-          #          [ 4.572, 1.128, 0.000 ]
-        ]
-        aim_direct: [
-          [ 4.908, -2.364, 70.0 ]
-        ]
-        pos_detection_polygon: [ 5,13,15,19,20 ]
-      ######enemy_area######
-      enemy_supply_area:
-        position: [
-        ]
-        aim_direct: [
-          [ 4.908, -2.364, 70.0 ]
-        ]
-        pos_detection_polygon: [ 6,7,8,9 ]
-      enemy_leisure_area:
-        position: [
-
-        ]
-        aim_direct: [
-          [ 4.908, -2.364, 70.0 ]
-        ]
-        pos_detection_polygon: [ 16,17,18,19,20,21,22 ]
-      enemy_extreme_lesiure_area:
-        position: [
-        ]
-        aim_direct: [
-          [ 4.908, -2.364, 70.0 ]
-        ]
-        pos_detection_polygon: [ 18,23,27,28,29 ]
-      enemy_attack_mid_robot_area:
-        position: [
-
-        ]
-        aim_direct: [
-          [ 4.908, -2.364, 70.0 ]
-        ]
-        pos_detection_polygon: [ 18,19,24,25,26 ]
-      enemy_protect_mid_robot_area:
-        position: [
-
-        ]
-        aim_direct: [
-          [ 4.908, -2.364, 70.0 ]
-        ]
-        pos_detection_polygon: [ 10,11,14,15,16,17,18 ]
-      mid_checking_area:
-        position: [
-          [ 50.150, 50.150, 0.000 ]
-        ]
-        aim_direct: [
-          [ 50.150, 50.150, 0.000 ]
-        ]
-        pos_detection_polygon: [ 30,31,32,33 ]
-      #      ######red_sentry_patrol_area######
-      #      wait_for_red_engineer:
-      #        position: [
-      #          [ 7.625, 2.824,0.0 ]
-      #          #          [ 6.869, 2.681, 0.000 ]
-      #        ]
-      #        aim_direct: [
-      #        ]
-      #        pos_detection_polygon: [ ]
-      #      red_center_sentry_patrol_area:
-      #        position: [
-      #          [ 16.553, 0.883, 0.000 ],    #left_down
-      #          [ 15.617, -1.856, 0.000 ],    #right_up
-      #          [ 14.902, 1.811, 0.000 ],    #right_down
-      #          [ 8.327, 4.988,0.0 ],
-      #          [ 8.895, 5.330,0.0 ],
-      #          [ 14.902, 1.811, 0.000 ],    #right_down
-      #          [ 16.436, -1.566, 0.000 ],    #left_up
-      #          [ 12.416, -4.666,0.0 ],
-      #          [ 13.602, -2.888,0.0 ]
-      #        ]
-      #        #        position: [
-      #        #          [ 16.553, 0.883, 0.000 ],    #left_down
-      #        #          [ 15.617, -1.856, 0.000 ],    #right_up
-      #        #          [ 14.902, 1.811, 0.000 ],    #right_down
-      #        #          [ 16.436, -1.566, 0.000 ]    #left_up
-      #        #        ]
-      #        aim_direct: [
-      #        ]
-      #        pos_detection_polygon: [ 5,6,7,8,9 ]
-      #      red_small_resource_island_area:
-      #        position: [
-      #          [ 14.676, -1.652,0.0 ]
-      #        ]
-      #        aim_direct: [
-      #        ]
-      #        pos_detection_polygon: [ 8,9,13,12,14,15 ]
-      #      red_R3_area:
-      #        position: [
-      #        ]
-      #        aim_direct: [
-      #        ]
-      #        pos_detection_polygon: [ 9,10,11,12,13 ]
-      #      red_R4_trapezoidal_heights_area:
-      #        position: [
-      #        ]
-      #        aim_direct: [
-      #        ]
-      #        pos_detection_polygon: [ 4,5,6,21,22,23,24,25,26 ]
-      #      ######red_other_area######
-      #      red_stair_area:
-      #        position: [
-      #          [ 9.358, -7.016,0.0 ]
-      #        ]
-      #        aim_direct: [
-      #        ]
-      #        pos_detection_polygon: [ 14,15,16,50,48,49 ]
-      #      red_outpost_area:
-      #        position: [
-      #          #          [ 5.792, 6.893,0.0 ], #blue_stair
-      #          [ 12.515, 3.479, 0.000 ], #close outpost
-      #          [ 9.211,4.269,0.0 ], #down blue slope stright
-      #          [ 8.585, 4.135,0.0 ]
-      #        ]
-      #        aim_direct: [
-      #        ]
-      #        pos_detection_polygon: [ 6,7,20,19,29,28,24,23,22,21 ]
-      #      red_ring_plateau_area:
-      #        position: [
-      #        ]
-      #        aim_direct: [
-      #        ]
-      #        pos_detection_polygon: [ 7,8,15,16,17,18,19,20 ]
-
-      #      ######blue_home######
-      #      blue_base_area:
-      #        position: [
-      #          [ -2.735, -0.013,0.0 ]
-      #        ]
-      #        aim_direct: [
-      #        ]
-      #        pos_detection_polygon: [ 43,35,34,37,38,39,42,43 ]
-      #      blue_supply_area:
-      #        position: [
-      #          [ -4.137, -6.561, 0.000 ]
-      #        ]
-      #        aim_direct: [
-      #
-      #        ]
-      #        pos_detection_polygon: [ 40,41,42,39 ]
-      #
-      #      blue_outpost_area:
-      #        position: [
-      #          #          [ 9.358, -7.016,0.0 ], #red_stair
-      #          #          [ 5.994,-3.769,0.0 ], #dotestwn red slope stright
-      #          [ 9.826, -0.594,0.0 ],
-      #          [ 6.992, -5.065,0.0 ],
-      #          [ 2.217, -3.611,0.0 ], #close to blue outpost
-      #          [ 7.403, -3.922,0.0 ]
-      #        ]
-      #        aim_direct: [
-      #        ]
-      #        pos_detection_polygon: [ 16,48,47,46,45,44,53,52,51 ]
-      #      blue_R3_area:
-      #        position: [
-      #          [ -2.176, 5.141, 0.000 ]
-      #        ]
-      #        aim_direct: [
-      #        ]
-      #        pos_detection_polygon: [ 32,33,34,35,36 ]
-      #      blue_stair_area:
-      #        position: [
-      #        ]
-      #        aim_direct: [
-      #        ]
-      #        pos_detection_polygon: [ 24,25,31,30,29,28 ]
-      #      blue_small_resource_island_area:
-      #        position: [
-      #          [ 0.635, 1.752,0.0 ]
-      #        ]
-      #        aim_direct: [
-      #        ]
-      #        pos_detection_polygon: [ 54,35,36,32,31,30 ]
-      #      blue_center_sentry_patrol_area:
-      #        position: [
-      #          [ -2.023, -1.952,0.0 ],   #right_up
-      #          [ -0.129, 1.964,0.0 ],   #left_down
-      #          [ -0.260, -1.719, 0.000 ],   #left_up
-      #          [ 6.819, -4.680, 0.000 ],    #1
-      #          [ 6.713, -5.243, 0.000 ],    #2
-      #          [ 6.722, -4.654, 0.000 ],    #3
-      #          [ -0.260, -1.719, 0.000 ],   #left_up
-      #          [ -1.527, 1.715,0.0 ],   #right_down
-      #          [ 1.248, 4.240,0.0 ],
-      #          [ 3.236, 6.890,0.0 ]
-      #        ]
-      #        aim_direct: [
-      #        ]
-      #        pos_detection_polygon: [ 43,44,53,54,35 ]
-      #      wait_for_blue_engineer:
-      #        position: [
-      #          #          [ 5.994,-3.769,0.0 ],
-      #          [ 7.684, -3.001,0.0 ]
-      #          #          [ 8.324, -2.663, 0.000 ]
-      #        ]
-      #        aim_direct: [
-      #        ]
-      #        pos_detection_polygon: [ ]
-
-
-    #      rolling_road_area:
-    #        position: [
-    #          [ 8.168, -2.583, 0.000 ],    #1
-    #          [ 5.205, 0.351, 0.000 ],    #2
-    #          [ 7.031, 2.466, 0.000 ],    #3
-    #          [ 9.922, -0.564, 0.000 ]   #4
-    #        ]
-    #        aim_direct: [
-    #        ]
-    #        pos_detection_polygon: [ 16,17,18,19,29,55,56,51 ]
-    #
-    #      attack_red_positive_area:
-    #        position: [
-    #          [ 14.416, -2.379, 0.0 ], #silve_engineer
-    #          [ 13.223, -5.471, 0.000 ],    #1
-    #          [ 7.625, 2.824,0.0 ], #gold_engineer
-    #          [ 15.530, -0.383, 0.000 ],    #2
-    #          [ 14.582, 1.071, 0.000 ]    #3
-    #        ]
-    #        aim_direct: [
-    #        ]
-    #        pos_detection_polygon: [ ]
-    #      attack_blue_positive_area:
-    #        position: [
-    #          [ 0.572, 1.686,0.0 ], #silve_engineer
-    #          [ 2.906, 6.953,0.0 ], #hero
-    #          [ 7.476, -3.156,0.0 ], #gold_engineer
-    #          [ -0.510, -1.048, 0.000 ]    #1
-    #        ]
-    #        aim_direct: [
-    #        ]
-    #        pos_detection_polygon: [ ]
-    #      red_hole_up_points:
-    #        position: [
-    #          [ 15.466, -0.466, 0.000 ],    #1
-    #          [ 8.399, 4.939, 0.000 ],    #2
-    #          [ 8.616, 4.970, 0.000 ],    #3
-    #          [ 15.621, -0.404, 0.000 ],    #4
-    #          [ 12.049, -6.731, 0.000 ]    #5
-    #        ]
-    #        aim_direct: [
-    #        ]
-    #        pos_detection_polygon: [ ]
-    #      blue_hole_up_points:
-    #        position: [
-    #          [ -1.057, 0.241, 0.000 ],    #1
-    #          [ 1.597, 4.763, 0.000 ],    #2
-    #          [ -1.057, 0.241, 0.000 ],    #1
-    #          [ 6.570, -5.045,0.0 ]
-    #        ]
-    #        aim_direct: [
-    #        ]
-    #        pos_detection_polygon: [ ]
 
     patrols:
       middle_area:
@@ -613,7 +165,8 @@ rm_behavior_tree:
         name: [ "test_origin" ]
     #        name: [ "red_base_area" ]t
 
-    standby_velocity: [ 1.4, 3.0, 1.7 ] # [scale, period, bias] 小陀螺速度曲线: -scale*|sin(2*pi*t/period)|^5 + bias
+    standby_velocity: [ 1.4, 2.6, 2.0 ] # [scale, period, bias] 小陀螺速度曲线: -scale*|sin(2*pi*t/period)|^5 + bias
+    move_gyro_speed: 5.0 # 移动中小陀螺转速，patrol(move_need_gyro=true) 时传给 planner_tools_.setGyroSpeed 的入参
     invincible_check: [ 10.0, 0.2 ,3.0, 100 ] #normal_invincible_continue_time,invincible_check_threshold,money_invincible_continue_time,money_revive_hp
     enable_enemy_revive_invincible_detection: true
     own_control_area_hold_sec: 1.0
@@ -670,6 +223,14 @@ rm_behavior_tree:
     gimbal_inverse_sec: 2.0
     aim_per_point_sec: 0.5
     fan_aim_sec: 8.0
+    yaw_slow_round:
+      yaw_vel: -7.0
+      scan_range_circles: 2
+      pitch_inside_vel: 4.5
+      pitch_outside_vel: 5.8
+      pitch_min: -0.40
+      pitch_max: 0.01
+      breach_thresholds: 0.1
     blue_outpost_positions: [
       [ 4.554, -5.053, 0.95 ],
       [ 4.554, -5.053, 0.75 ],
@@ -719,7 +280,7 @@ rm_behavior_tree:
 
   yaw:
     pid: { p: 1.0, i: 0.15, d: 0.0, i_max: 0.1, i_min: -0.1, antiwindup: true, publish_state: false }
-    acc: 1.0
+    acc: 5.0
     gimbal_vel_coeff: [ 0.7, 0.2 ] #normal,slow
 
   pitch:
@@ -738,17 +299,17 @@ rm_behavior_tree:
     accel_z:
       - [ 50.0,99.0 ]
     max_power_limit: 200.0
-    safety_power: 60.0
-    standard_power: 100.0
-    disable_cap_gyro_threshold: 0.15
-    enable_cap_gyro_threshold: 0.25
-    enable_use_cap_threshold: 0.25
-    disable_use_cap_threshold: 0.15
-    is_new_capacitor: false  #---------
-    capacitor_threshold: 0.3 #---------
-    charge_power: 0 #---------
-    extra_power: 0 #--------
+    safety_power: 100.0
     burst_power: 150 #---------
+    extra_power: 50 #--------
+    standard_power: 100.0
+    disable_cap_gyro_threshold: 0.1
+    enable_cap_gyro_threshold: 0.2
+    disable_use_cap_threshold: 0.1
+    enable_use_cap_threshold: 0.2
+    is_new_capacitor: false  #---------
+    capacitor_threshold: 0.1 #---------
+    charge_power: 0 #---------
     buffer_threshold: 10 #-----------
     total_burst_time: 5
     power_gain: 0 #------------
@@ -769,7 +330,7 @@ rm_behavior_tree:
     max_angular_z:
       - [ 150.0,6.7 ]
     gyro_move_reduction: 1.0
-    gyro_rotate_reduction: 1.0
+    gyro_rotate_reduction: 0.7
     still_gyro_vel: 5.0
 
   gimbal:

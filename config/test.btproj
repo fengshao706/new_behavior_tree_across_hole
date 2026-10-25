@@ -161,6 +161,7 @@
         <Action ID="UpdateEnemyInvincibleState" editable="true">
             <output_port name="enemy_invincible_table" default="{enemy_invincible_table}" type="types::EnemyInvincibleTable"/>
         </Action>
+        <Action ID="UpdateHeatState" editable="true"/>
         <Action ID="UpdatePowerState" editable="true"/>
         <Action ID="VisionCalibrate" editable="true"/>
         <Action ID="YawSlowRound" editable="true">

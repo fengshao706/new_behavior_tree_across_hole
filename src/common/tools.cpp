@@ -2,6 +2,7 @@
 // Created by root on 2026/5/10.
 //
 #include "common/tools.h"
+#include <angles/angles.h>
 
 namespace tools
 {
@@ -134,6 +135,19 @@ namespace tools
     zipped_pitch_hold_yaw_ = yaw;
   }
 
+  void CmdTools::sendGimbalTrajTo(double yaw, double pitch)
+  {
+    senders_->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::TRAJ);
+    senders_->gimbal_command_sender_->setGimbalTrajFrameId("odom");
+    senders_->gimbal_command_sender_->setGimbalTraj(yaw, pitch);
+    senders_->gimbal_command_sender_->sendCommand(ros::Time::now());
+  }
+
+  double CmdTools::getZippedPitch() const
+  {
+    return zipped_pitch_;
+  }
+
   void CmdTools::setStackGimbalMode(int mode)
   {
     senders_->gimbal_command_sender_->setMode(mode);
@@ -149,7 +163,7 @@ namespace tools
     //void
   }
 
-  PlannerTools::PlannerTools(ros::NodeHandle &bt_nh) : ServiceCallerBase<rm_msgs::SetLimitVel>(bt_nh,"/set_limit_vel") , ServiceCallerBase<rm_msgs::EnableGyro>(bt_nh , "/enable_gyro")
+  PlannerTools::PlannerTools(ros::NodeHandle &bt_nh) : ServiceCallerBase<rm_msgs::SetLimitVel>(bt_nh,"/set_limit_vel") , ServiceCallerBase<rm_msgs::EnableGyro>(bt_nh , "/enable_gyro") , ServiceCallerBase<rm_msgs::EnableYawHold>(bt_nh , "/move_base_flex/enable_yaw_hold")
   {
 
   }
@@ -180,6 +194,13 @@ namespace tools
   bool PlannerTools::isGyro()
   {
     return EnableGyroBase::service_.response.is_gyro;
+  }
+
+  void PlannerTools::setYawHold(const bool enable ,const double target_yaw)
+  {
+    EnableYawHoldBase::service_.request.enable = enable;
+    EnableYawHoldBase::service_.request.target_yaw = target_yaw;
+    EnableYawHoldBase::callService();
   }
 
   tf2_ros::Buffer& CmdTools::getTfBuffer()
@@ -308,7 +329,7 @@ namespace tools
     return target_pose;
   }
 
-  NavigationTools::NavigationTools(BT::Blackboard& blackboard , perception::Subscriber &subscriber ,perception::TfAccessor &tf_viewer, CmdTools &cmd_tools , PlannerTools &planner_tools , ros::NodeHandle& bt_nh) : blackboard_(blackboard) , subscriber_(subscriber) ,tf_accessor_(tf_viewer), cmd_tools_(cmd_tools) , planner_tools_(planner_tools)
+  NavigationTools::NavigationTools(BT::Blackboard& blackboard , perception::Subscriber &subscriber ,perception::TfAccessor &tf_viewer, CmdTools &cmd_tools , PlannerTools &planner_tools , GimbalTools &gimbal_tools , ros::NodeHandle& bt_nh) : blackboard_(blackboard) , subscriber_(subscriber) ,tf_accessor_(tf_viewer), cmd_tools_(cmd_tools) , planner_tools_(planner_tools) , gimbal_tools_(gimbal_tools)
   {
     mbf_client_ = std::make_unique<actionlib::SimpleActionClient<mbf_msgs::MoveBaseAction>>("/move_base_flex/move_base", true);
     segment_crosses_obstacle_client_ = bt_nh.serviceClient<dx_map_server::SegmentCrossesObstacle>(
@@ -347,6 +368,13 @@ namespace tools
     {
       ROS_ERROR("BT can not access key name [hole_door_lines] in NavigationTools , no default param");
     }
+    if (!blackboard_.get<std::unordered_map<std::string, double>>("hole_line_yaws", hole_line_yaws_))
+    {
+      ROS_ERROR("BT can not access key name [hole_line_yaws] in NavigationTools , no default param");
+    }
+    blackboard_.get<double>("road_area_align_yaw_tolerance", road_area_align_yaw_tolerance_);
+    blackboard_.get<double>("road_area_align_angular_vel", road_area_align_angular_vel_);
+    blackboard_.get<double>("road_area_align_timeout", road_area_align_timeout_);
     XmlRpc::XmlRpcValue standby_velocity_cfg;
     if (blackboard_.get<XmlRpc::XmlRpcValue>("standby_velocity",standby_velocity_cfg) &&
         standby_velocity_cfg.getType() == XmlRpc::XmlRpcValue::TypeArray &&
@@ -359,6 +387,11 @@ namespace tools
     else
     {
       ROS_ERROR("BT can not access key name [standby_velocity] in NavigationTools , keep default [1.4, 3.0, 1.7]");
+    }
+    if (!blackboard_.get<double>("move_gyro_speed", move_gyro_speed_))
+    {
+      ROS_ERROR("BT can not access key name [move_gyro_speed] in NavigationTools , default value is 1.0");
+      move_gyro_speed_ = 1.0;
     }
   }
 
@@ -378,6 +411,8 @@ namespace tools
 
   void NavigationTools::patrol(const geometry_msgs::PoseStamped& point, double residence_time_at_point, bool is_conduct_mode , bool move_need_gyro , bool reached_need_gyro)
   {
+    if (isHoleMissionLocked())
+      move_need_gyro = false;
     ROS_INFO_THROTTLE(0.5,"%d",static_cast<int>(patrol_state_));
     cmd_tools_.getSenders()->chassis_command_sender_->setMode(rm_msgs::ChassisCmd::RAW);
     cmd_tools_.getSenders()->chassis_command_sender_->getMsg()->command_source_frame = "base_link";
@@ -397,7 +432,7 @@ namespace tools
           });
         if (move_need_gyro == true)
         {
-          planner_tools_.setGyroSpeed(1.0);
+          planner_tools_.setGyroSpeed(move_gyro_speed_);
         }else
         {
           planner_tools_.setGyroSpeed(0.0);
@@ -443,7 +478,16 @@ namespace tools
         }
       }
     }
-    cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(time, true);
+    if (reached_need_gyro == true && patrol_state_ == PatrolState::REACHED)
+    {
+      cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(time, true ,false);
+    }else if (move_need_gyro == true && patrol_state_ == PatrolState::MOVING)
+    {
+      cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(time, true ,true);
+    }else
+    {
+      cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(time, false ,false);
+    }
   }
 
   geometry_msgs::PoseStamped NavigationTools::getPatrolPoint(const std::string& patrol_area_name ,const bool sequential_patrol_enable)
@@ -481,6 +525,11 @@ namespace tools
     return mbf_client_.get();
   }
 
+  double NavigationTools::getMoveGyroSpeed() const
+  {
+    return move_gyro_speed_;
+  }
+
   bool NavigationTools::checkMbfClientState()
   {
     bool is_server_connect = getMbfClient()->waitForServer(ros::Duration(0.1));
@@ -514,10 +563,358 @@ namespace tools
     last_action_state_ = false;
   }
 
+  void NavigationTools::releasePatrolState()
+  {
+    patrol_state_ = PatrolState::IDLE;
+  }
+
+  bool NavigationTools::isHoleMissionLocked() const
+  {
+    const auto state = hole_mission_.state;
+    return state == HoleCrossState::ALIGN || state == HoleCrossState::ZIP ||
+           state == HoleCrossState::GO_POST || state == HoleCrossState::UNZIP;
+  }
+
   void NavigationTools::resetPatrolState()
   {
     patrol_state_ = PatrolState::IDLE;
+
+    if (isHoleMissionLocked())
+    {
+      //过洞任务已过第一个点，保留状态等任务节点恢复后继续
+      const ros::Time now = ros::Time::now();
+      hole_mission_.goal_sent = false;
+      hole_mission_.state_enter_time = now; //恢复后重新计当前状态的保持时间
+      if (hole_mission_.state == HoleCrossState::ALIGN)
+      {
+        hole_mission_.align_start_time = now;
+        hole_mission_.align_settle_start_time = ros::Time(0);
+      }
+      planner_tools_.setYawHold(false);
+      return;
+    }
+
+    planner_tools_.setYawHold(false);
     has_determined_goal_ = false;
+    hole_mission_ = HoleMission{};
+  }
+
+  void NavigationTools::abortHoleMission()
+  {
+    if (hole_mission_.state != HoleCrossState::IDLE)
+    {
+      applyPitchZipped(false);
+    }
+    planner_tools_.setYawHold(false);
+    if (mbf_client_)
+    {
+      mbf_client_->cancelGoal();
+    }
+    patrol_state_ = PatrolState::IDLE;
+    has_determined_goal_ = false;
+    hole_mission_ = HoleMission{};
+  }
+
+  bool NavigationTools::stepHoleCrossing()
+  {
+    if (hole_mission_.state == HoleCrossState::IDLE && !enterHoleMission()) //判定是否进入过洞任务
+    {
+      return false;
+    }
+    holeMissionStep();
+    return true;
+  }
+
+  bool NavigationTools::enterHoleMission()
+  {
+    const auto path = subscriber_.msgGetter<nav_msgs::Path>(perception::Subscriber::TopicId::PLAN);
+    if (ros::Time::now() - path.stamp > ros::Duration(0.3))
+    {
+      ROS_WARN_THROTTLE(0.5, "stepHoleCrossing can not get path !!!");
+      return false;
+    }
+    if (path.message.poses.size() <= 2)
+    {
+      ROS_WARN_THROTTLE(0.5, "stepHoleCrossing path is too small !!! size <= 2");
+      return false;
+    }
+
+    std::vector<geometry_msgs::Point> path_points;
+    path_points.reserve(path.message.poses.size());
+    for (const auto& pose : path.message.poses)
+    {
+      geometry_msgs::Point point;
+      point.x = pose.pose.position.x;
+      point.y = pose.pose.position.y;
+      point.z = pose.pose.position.z;
+      path_points.push_back(point);
+    }
+
+    std::string robot_color;
+    if (!blackboard_.get<std::string>("robot_color", robot_color))
+    {
+      ROS_ERROR("[hole] stepHoleCrossing can not read [robot_color]");
+      return false;
+    }
+
+    std::string hole_name; //洞口名称
+    bool is_forward{false}; //前向过洞还是反向过洞
+    if (!determineHoleToCross(path_points, robot_color, hole_name, is_forward))
+    {
+      return false;
+    }
+
+    const auto half_points = hole_half_points_.find(hole_name);
+    if (half_points == hole_half_points_.end())
+    {
+      return false;
+    }
+
+    const bool own_is_blue = (robot_color == "blue");
+    const geometry_msgs::Point own_side_point = own_is_blue ? half_points->second.second : half_points->second.first;
+    const geometry_msgs::Point enemy_side_point = own_is_blue ? half_points->second.first : half_points->second.second;
+
+    hole_mission_.hole_name = hole_name;
+    hole_mission_.is_forward = is_forward;
+    hole_mission_.pre_point.header.frame_id = "map";
+    hole_mission_.post_point.header.frame_id = "map";
+    hole_mission_.pre_point.pose.position = is_forward ? own_side_point : enemy_side_point;
+    hole_mission_.post_point.pose.position = is_forward ? enemy_side_point : own_side_point;
+
+    const double pre_x = hole_mission_.pre_point.pose.position.x;
+    const double pre_y = hole_mission_.pre_point.pose.position.y;
+    const double post_x = hole_mission_.post_point.pose.position.x;
+    const double post_y = hole_mission_.post_point.pose.position.y;
+    hole_mission_.target_yaw = std::atan2(post_y - pre_y, post_x - pre_x);
+
+    tf2::Quaternion quaternion;
+    quaternion.setRPY(0.0, 0.0, hole_mission_.target_yaw);
+    hole_mission_.pre_point.pose.orientation = tf2::toMsg(quaternion);
+    hole_mission_.post_point.pose.orientation = hole_mission_.pre_point.pose.orientation;
+
+    hole_mission_.goal_sent = false;
+    hole_mission_.state = HoleCrossState::GO_PRE;
+    hole_mission_.state_enter_time = ros::Time::now();
+    ROS_INFO("[hole] enter hole=%s forward=%d pre=(%.3f,%.3f) post=(%.3f,%.3f) yaw=%.3f", hole_name.c_str(),
+             static_cast<int>(is_forward), pre_x, pre_y, post_x, post_y, hole_mission_.target_yaw);
+    return true;
+  }
+
+  void NavigationTools::holeMissionStep()
+  {
+    const ros::Time now = ros::Time::now();
+    const double elapsed = (now - hole_mission_.state_enter_time).toSec();
+
+    switch (hole_mission_.state)
+    {
+      case HoleCrossState::GO_PRE:
+      case HoleCrossState::GO_POST:
+      {
+        const geometry_msgs::PoseStamped& goal = (hole_mission_.state == HoleCrossState::GO_PRE)
+                                                   ? hole_mission_.pre_point
+                                                   : hole_mission_.post_point;
+        if (!hole_mission_.goal_sent)
+        {
+          releasePatrolState();
+          hole_mission_.goal_sent = true;
+          if (hole_mission_.state == HoleCrossState::GO_POST)
+          {
+            planner_tools_.setYawHold(true, hole_mission_.target_yaw); //恢复被暂停的穿洞段航向锁
+          }
+        }
+        if (hole_mission_.state == HoleCrossState::GO_POST)
+        {
+          applyPitchZipped(true); //到达判定前先保持折叠，避免到达那一 tick 被展开
+        }
+        if (holeGoalReached(goal))
+        {
+          if (hole_mission_.state == HoleCrossState::GO_PRE)
+          {
+            hole_mission_.state = HoleCrossState::ALIGN;
+            hole_mission_.align_start_time = now;
+            hole_mission_.align_settle_start_time = ros::Time(0);
+            getMbfClient()->cancelGoal();
+          }
+          else
+          {
+            hole_mission_.state = HoleCrossState::UNZIP;
+            planner_tools_.setYawHold(false); //穿洞段结束，解除航向锁定
+          }
+          hole_mission_.state_enter_time = now;
+          break;
+        }
+        if (patrol_state_ == PatrolState::TIMEOUT)
+        {
+          ROS_WARN("[hole] patrol timeout, abort mission");
+          planner_tools_.setYawHold(false);
+          applyPitchZipped(false);
+          releasePatrolState();
+          hole_mission_ = HoleMission{};
+          break;
+        }
+        if (hole_mission_.state != HoleCrossState::GO_POST)
+        {
+          gimbal_tools_.yawSlowRoundStep(); //去第一个点途中保持云台旋转扫描
+        }
+        patrol(goal, 5.0, false, hole_mission_.state == HoleCrossState::GO_PRE, false);
+        break;
+      }
+
+      case HoleCrossState::ALIGN:
+      {
+        double current_yaw = 0.0;
+        double odom_yaw_in_map = 0.0;
+        double gimbal_yaw = 0.0;
+        double gimbal_pitch = 0.0;
+        try
+        {
+          current_yaw = yawFromQuat(tf_accessor_.getTfTransform(
+                                      perception::TfAccessor::FrameId::MAP,
+                                      perception::TfAccessor::FrameId::BASE_LINK).transform.rotation);
+          odom_yaw_in_map = yawFromQuat(tf_accessor_.getTfTransform(
+                                          perception::TfAccessor::FrameId::MAP,
+                                          perception::TfAccessor::FrameId::ODOM).transform.rotation);
+          gimbal_yaw = yawFromQuat(tf_accessor_.getTfTransform(
+                                     perception::TfAccessor::FrameId::ODOM,
+                                     perception::TfAccessor::FrameId::YAW).transform.rotation);
+          double roll = 0.0, yaw = 0.0;
+          quatToRPY(tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::ODOM,
+                                                perception::TfAccessor::FrameId::PITCH).transform.rotation,
+                    roll, gimbal_pitch, yaw);
+        }
+        catch (const tf2::TransformException& ex)
+        {
+          ROS_WARN_THROTTLE(0.5, "[hole] align can not get pose: %s", ex.what());
+          break;
+        }
+
+        const double gimbal_target_yaw = hole_mission_.target_yaw - odom_yaw_in_map;
+        cmd_tools_.sendGimbalTrajTo(gimbal_target_yaw, gimbal_pitch);
+
+        const double yaw_error = angles::shortest_angular_distance(current_yaw, hole_mission_.target_yaw);
+        const double gimbal_yaw_error = angles::shortest_angular_distance(gimbal_yaw, gimbal_target_yaw);
+
+        if (std::fabs(yaw_error) <= road_area_align_yaw_tolerance_ &&
+            std::fabs(gimbal_yaw_error) <= road_area_align_yaw_tolerance_)
+        {
+          if (hole_mission_.align_settle_start_time.isZero())
+          {
+            hole_mission_.align_settle_start_time = now;
+          }
+          cmd_tools_.getSenders()->vel_2d_command_sender_->setZero();
+          cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(now, true);
+          cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(now);
+          if ((now - hole_mission_.align_settle_start_time).toSec() > kHoleAlignSettleDuration)
+          {
+            ROS_INFO("[hole] align settled yaw_err=%.3f gimbal_err=%.3f", yaw_error, gimbal_yaw_error);
+            hole_mission_.state = HoleCrossState::ZIP;
+            hole_mission_.state_enter_time = now;
+          }
+          break;
+        }
+        hole_mission_.align_settle_start_time = ros::Time(0); //又超出容差，重新计稳定时间
+
+        if ((now - hole_mission_.align_start_time).toSec() > road_area_align_timeout_)
+        {
+          ROS_WARN("[hole] align timeout err=%.3f gimbal_err=%.3f, abort mission", yaw_error, gimbal_yaw_error);
+          cmd_tools_.getSenders()->vel_2d_command_sender_->setZero();
+          cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(now, true);
+          cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(now);
+          applyPitchZipped(false);
+          releasePatrolState();
+          hole_mission_ = HoleMission{};
+          break;
+        }
+
+        mbf_client_->cancelGoal();
+        double angular_z = std::fabs(road_area_align_angular_vel_);
+        if (angular_z < 0.2)
+        {
+          angular_z = 0.2;
+        }
+        cmd_tools_.getSenders()->vel_2d_command_sender_->set2DVelAngularVelocity(0.0, 0.0, std::copysign(angular_z, yaw_error));
+        cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(now, true);
+        cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(now);
+        ROS_INFO_THROTTLE(0.5, "[hole] aligning target=%.3f current=%.3f err=%.3f gimbal_err=%.3f",
+                          hole_mission_.target_yaw, current_yaw, yaw_error, gimbal_yaw_error);
+        break;
+      }
+
+      case HoleCrossState::ZIP:
+      {
+        applyPitchZipped(true);
+        if (elapsed > kHoleZippedDuration) //折叠命令发够时间的情况
+        {
+          hole_mission_.state = HoleCrossState::GO_POST;
+          hole_mission_.goal_sent = false;
+          hole_mission_.state_enter_time = now;
+          planner_tools_.setYawHold(true,hole_mission_.target_yaw); //穿洞段锁航向，同时把规划器的小陀螺转速清零
+        }
+        break;
+      }
+
+      case HoleCrossState::UNZIP:
+      {
+        applyPitchZipped(false);
+        if (elapsed > kHoleZippedDuration)
+        {
+          ROS_INFO("[hole] mission done");
+          releasePatrolState();
+          hole_mission_ = HoleMission{};
+        }
+        break;
+      }
+
+      case HoleCrossState::IDLE:
+      default:
+        break;
+    }
+  }
+
+  bool NavigationTools::holeGoalReached(const geometry_msgs::PoseStamped& goal)
+  {
+    if (patrol_state_ == PatrolState::REACHED)
+    {
+      return true;
+    }
+    if (patrol_state_ == PatrolState::MOVING && mbf_client_ &&
+        mbf_client_->getState() == actionlib::SimpleClientGoalState::SUCCEEDED)
+    {
+      return true;
+    }
+    try
+    {
+      const auto cur_in_map = tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::MAP,
+                                                          perception::TfAccessor::FrameId::BASE_LINK);
+      return std::hypot(cur_in_map.transform.translation.x - goal.pose.position.x,
+                        cur_in_map.transform.translation.y - goal.pose.position.y) < kHoleReachTolerance;
+    }
+    catch (const tf2::TransformException&)
+    {
+      return false;
+    }
+  }
+
+  void NavigationTools::applyPitchZipped(bool zipped)
+  {
+    double current_yaw = 0.0;
+    double current_pitch = 0.0;
+    try
+    {
+      current_yaw = yawFromQuat(tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::ODOM,
+                                                            perception::TfAccessor::FrameId::YAW).transform.rotation);
+      double roll, yaw;
+      quatToRPY(tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::ODOM,
+                                            perception::TfAccessor::FrameId::PITCH).transform.rotation,
+                roll, current_pitch, yaw);
+    }
+    catch (const tf2::TransformException&)
+    {
+    }
+    cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(zipped);
+    cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
+    cmd_tools_.setZippedPitchHold(zipped, zipped ? current_yaw : 0.0);
+    cmd_tools_.sendGimbalTrajTo(current_yaw, zipped ? cmd_tools_.getZippedPitch() : current_pitch);
   }
 
   bool NavigationTools::isPointInPolygon(const geometry_msgs::Point& point,
@@ -936,6 +1333,33 @@ namespace tools
     {
       ROS_ERROR("GimbalTools can not get param names [min_pitch_angle]");
     }
+    ros::NodeHandle slow_round_nh = ros::NodeHandle(bt_nh,"gimbal_behavior/yaw_slow_round");
+    if (!(slow_round_nh.getParam("yaw_vel", yaw_slow_round_yaw_vel_) &&
+          slow_round_nh.getParam("scan_range_circles", yaw_slow_round_scan_range_circles_) &&
+          slow_round_nh.getParam("pitch_inside_vel", yaw_slow_round_pitch_inside_vel_) &&
+          slow_round_nh.getParam("pitch_outside_vel", yaw_slow_round_pitch_outside_vel_) &&
+          slow_round_nh.getParam("pitch_min", yaw_slow_round_pitch_min_) &&
+          slow_round_nh.getParam("pitch_max", yaw_slow_round_pitch_max_) &&
+          slow_round_nh.getParam("breach_thresholds", yaw_slow_round_breach_thresholds_)))
+    {
+      ROS_ERROR("GimbalTools can not get params in [gimbal_behavior/yaw_slow_round]");
+    }
+  }
+
+  void GimbalTools::yawSlowRoundStep()
+  {
+    const ros::Time now = ros::Time::now();
+    if (now - yaw_slow_round_last_step_time_ > ros::Duration(kYawSlowRoundReentryGap))
+    {
+      resetTrajToCurrent();
+    }
+    yaw_slow_round_last_step_time_ = now;
+
+    lidarTwist(yaw_slow_round_yaw_vel_, yaw_slow_round_scan_range_circles_);
+    updatePitchStrafeDirect(yaw_slow_round_pitch_min_, yaw_slow_round_pitch_max_,
+                            yaw_slow_round_pitch_outside_vel_, yaw_slow_round_pitch_inside_vel_,
+                            yaw_slow_round_breach_thresholds_);
+    setStackGimbalRate();
   }
 
   void GimbalTools::updatePitchStrafeDirect(double min_angel , double max_angle , double pitch_outside_vel , double pitch_inside_vel , double breach_threshold)

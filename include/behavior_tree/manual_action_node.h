@@ -15,13 +15,14 @@ namespace manual
   class ManualSendChassisCmd : public BT::StatefulActionNode
   {
   public:
-    ManualSendChassisCmd(const std::string &name , const BT::NodeConfig &config , tools::CmdTools &cmd_tools , perception::Subscriber &subscriber , ros::NodeHandle &bt_nh) : StatefulActionNode(name , config) , cmd_tools_(cmd_tools) , subscriber_(subscriber) , bt_nh_(bt_nh)
+    ManualSendChassisCmd(const std::string &name , const BT::NodeConfig &config , tools::CmdTools &cmd_tools, tools::NavigationTools &navigation_tools , perception::Subscriber &subscriber , ros::NodeHandle &bt_nh) : StatefulActionNode(name , config) , cmd_tools_(cmd_tools), navigation_tools_(navigation_tools) , subscriber_(subscriber) , bt_nh_(bt_nh)
     {
 
     }
 
     BT::NodeStatus onStart() override
     {
+      navigation_tools_.getMbfClient()->cancelGoal();
       ros::NodeHandle vel_nh(bt_nh_, "vel");
       if (!vel_nh.getParam("gyro_move_reduction", gyro_move_reduction_))
         ROS_ERROR("Gyro move reduction no defined (namespace: %s)", bt_nh_.getNamespace().c_str());
@@ -35,17 +36,22 @@ namespace manual
     BT::NodeStatus onRunning() override
     {
       ros::Time time = ros::Time::now();
-      bool is_gyro;
+      bool is_gyro, is_gyro_move;
 
       if (std::abs(subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.wheel) > 0.01)
       {
         cmd_tools_.getSenders()->chassis_command_sender_->setMode(rm_msgs::ChassisCmd::RAW);
         is_gyro = true;
+        if (std::abs(subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_r_y) > 0.01 || std::abs(subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_r_x > 0.01))
+          is_gyro_move = true;
+        else
+          is_gyro_move = false;
       }
       else
       {
         cmd_tools_.getSenders()->chassis_command_sender_->setMode(rm_msgs::ChassisCmd::FOLLOW);
         is_gyro = false;
+        is_gyro_move = false;
       }
       cmd_tools_.getSenders()->vel_2d_command_sender_->setAngularZVel(
         (std::abs(subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_r_y) > 0.01 || std::abs(subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_r_x) > 0.01)
@@ -60,7 +66,7 @@ namespace manual
       cmd_tools_.getSenders()->chassis_command_sender_->power_limit_->updateState(rm_common::PowerLimit::BURST);
 
       cmd_tools_.getSenders()->chassis_command_sender_->getMsg()->command_source_frame = "yaw";
-      cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(time, is_gyro);
+      cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(time, is_gyro, is_gyro_move);
       cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(time);
       return BT::NodeStatus::RUNNING;
     }
@@ -73,6 +79,7 @@ namespace manual
 
   private:
     tools::CmdTools &cmd_tools_;
+    tools::NavigationTools &navigation_tools_;
     perception::Subscriber &subscriber_;
     ros::NodeHandle &bt_nh_;
     double gyro_move_reduction_{};

@@ -34,14 +34,12 @@ public:
     ROS_INFO("5");
     planner_param_load();
     ROS_INFO("6");
-    get_region_key_points();
-    ROS_INFO("7");
     load_zone_configs();
-    ROS_INFO("8");
+    ROS_INFO("7");
     hole_line_param_load();
-    ROS_INFO("9");
+    ROS_INFO("8");
     load_default_aim_rank();
-    ROS_INFO("10");
+    ROS_INFO("9");
     param_initialization();
     //posture_param_load();
   }
@@ -68,6 +66,7 @@ public:
 
     XmlRpc::XmlRpcValue chase_restricted_zones;
     XmlRpc::XmlRpcValue standby_velocity;
+    double move_gyro_speed;
     if (!(
     chassis_behavior_nh.getParam("trigger_blood_return_hp", trigger_blood_return_hp) &&
     chassis_behavior_nh.getParam("trigger_blood_return_hp_without_buff", trigger_blood_return_hp_without_buff) &&
@@ -94,11 +93,12 @@ public:
     auto_nh.getParam("chasing_max_for_time",chasing_max_for_time) &&
     auto_nh.getParam("attack_engineer_enable",attack_engineer_enable) &&
     auto_nh.getParam("attack_outpost_enable",attack_outpost_enable) &&
+    auto_nh.getParam("move_gyro_speed", move_gyro_speed) &&
     auto_nh.getParam("standby_velocity", standby_velocity) == true))
     {
       throw std::runtime_error("[sentry_param_loader] missing param(s) in [auto]: "
                                "avoid_drone_time / game_total_time / chasing_max_for_time / "
-                               "attack_engineer_enable / attack_outpost_enable / standby_velocity");
+                               "attack_engineer_enable / attack_outpost_enable / move_gyro_speed / standby_velocity");
     }
 
     std::vector<chase_policy::ChaseRestrictedZoneConfig> chase_restricted_zone_configs;
@@ -126,6 +126,7 @@ public:
     blackboard_->set<int>("trigger_ban_chase_outpost_hp", trigger_ban_chase_outpost_hp);
 
     blackboard_->set<XmlRpc::XmlRpcValue>("standby_velocity", standby_velocity);
+    blackboard_->set<double>("move_gyro_speed", move_gyro_speed);
     blackboard_->set<double>("max_planning_period",max_planning_period);
     blackboard_->set<double>("stand_at_conduct_point_sec",stand_at_conduct_point_sec);
     blackboard_->set<double>("chase_freq",chase_freq);
@@ -320,47 +321,35 @@ public:
     blackboard_->set<std::unordered_map<std::string, double>>("hole_line_yaws",hole_line_yaws);
   }
 
-  void get_region_key_points() //用于下面的多边形
-  {
-
-    ros::NodeHandle auto_nh(bt_nh_,"auto");
-    XmlRpc::XmlRpcValue region_key_points;
-    if (!auto_nh.getParam("region_key_points",region_key_points))
-    {
-      throw std::runtime_error("[sentry_param_loader] missing param [auto/region_key_points]");
-    }
-    for (int i = 0; i < region_key_points.size(); i++)
-    {
-      geometry_msgs::PointStamped region_key_point;
-      region_key_point.point.x = static_cast<double>(region_key_points[i][0]);
-      region_key_point.point.y = static_cast<double>(region_key_points[i][1]);
-      region_key_point.point.z = static_cast<double>(region_key_points[i][2]);
-      region_key_points_.push_back(region_key_point);
-    }
-  }
-
   void load_zone_configs()
   {
-    ros::NodeHandle auto_nh(bt_nh_,"auto");
     ros::NodeHandle chassis_behavior_nh(bt_nh_,"chassis_behavior");
-    XmlRpc::XmlRpcValue zones;
-    auto_nh.getParam("zones",zones);
+    XmlRpc::XmlRpcValue area_root;
+    if (!bt_nh_.getParam(bt_nh_.getNamespace(), area_root) ||
+        area_root.getType() != XmlRpc::XmlRpcValue::TypeStruct)
+    {
+      throw std::runtime_error("[sentry_param_loader] can not read area configs from namespace [" +
+                               bt_nh_.getNamespace() + "]");
+    }
     std::unordered_map<std::string,std::vector<geometry_msgs::PoseStamped>> all_zones; //所有的区域的所有坐标
     std::unordered_map<std::string,std::vector<geometry_msgs::PointStamped>> pos_detection_polygons;
 
-    for (const auto& zone : zones)
+    for (const auto& zone : area_root)
     {
-      if (!(zone.second.hasMember("position") and
-            zone.second.hasMember("pos_detection_polygon")))
+      if (zone.second.getType() != XmlRpc::XmlRpcValue::TypeStruct || !zone.second.hasMember("polygon"))
       {
-        throw std::runtime_error("[sentry_param_loader] zone [" + zone.first +
-                                 "] must have both [position] and [pos_detection_polygon]");
+        continue;
       }
-      if (!(zone.second["position"].getType() == XmlRpc::XmlRpcValue::TypeArray and
-            zone.second["pos_detection_polygon"].getType() == XmlRpc::XmlRpcValue::TypeArray))
+      if (!zone.second.hasMember("position"))
       {
-        throw std::runtime_error("[sentry_param_loader] zone [" + zone.first +
-                                 "] : [position] and [pos_detection_polygon] must be arrays");
+        throw std::runtime_error("[sentry_param_loader] area [" + zone.first +
+                                 "] must have both [polygon] and [position]");
+      }
+      if (!(zone.second["polygon"].getType() == XmlRpc::XmlRpcValue::TypeArray and
+            zone.second["position"].getType() == XmlRpc::XmlRpcValue::TypeArray))
+      {
+        throw std::runtime_error("[sentry_param_loader] area [" + zone.first +
+                                 "] : [polygon] and [position] must be arrays");
       }
       std::vector<geometry_msgs::PoseStamped> points;
       for (int i = 0; i < zone.second["position"].size(); ++i)
@@ -377,12 +366,13 @@ public:
       all_zones.insert(std::make_pair(zone.first, points));
       //--------------------------------------------------------------------------
       std::vector<geometry_msgs::PointStamped> polygon_points;
-      for (int i = 0; i < zone.second["pos_detection_polygon"].size(); ++i)
+      for (int i = 0; i < zone.second["polygon"].size(); ++i)
       {
         geometry_msgs::PointStamped polygon_point;
         polygon_point.header.frame_id = "map";
-
-        polygon_point = region_key_points_[static_cast<int>(zone.second["pos_detection_polygon"][i]) - 1];
+        polygon_point.point.x = static_cast<double>(zone.second["polygon"][i][0]);
+        polygon_point.point.y = static_cast<double>(zone.second["polygon"][i][1]);
+        polygon_point.point.z = static_cast<double>(zone.second["polygon"][i][2]);
         polygon_points.push_back(polygon_point);
       }
       pos_detection_polygons.insert(std::make_pair(zone.first, polygon_points));
@@ -484,7 +474,6 @@ public:
 private:
   ros::NodeHandle bt_nh_;
   BT::Blackboard::Ptr blackboard_;
-  std::vector<geometry_msgs::PointStamped> region_key_points_;
 };
 
 #endif //NEW_BEHAVIOR_TREE_SENTRY_PARAM_LOADER_H

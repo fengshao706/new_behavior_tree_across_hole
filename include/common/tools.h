@@ -43,6 +43,7 @@
 #include "dx_track_switch_caller.h"
 #include "common/patrol_retry_cooldown.h"
 #include <dx_map_server/SegmentCrossesObstacle.h>
+#include <rm_msgs/EnableYawHold.h>
 
 namespace perception
 {
@@ -53,6 +54,8 @@ namespace perception
 
 namespace tools
 {
+  class GimbalTools;
+
   template <typename T>
   constexpr bool isBetween(const T& x, const T& min, const T& max)
   {
@@ -60,7 +63,8 @@ namespace tools
   }
 
   class PlannerTools : public rm_common::ServiceCallerBase<rm_msgs::SetLimitVel>,
-                       public rm_common::ServiceCallerBase<rm_msgs::EnableGyro>
+                       public rm_common::ServiceCallerBase<rm_msgs::EnableGyro>,
+                       public rm_common::ServiceCallerBase<rm_msgs::EnableYawHold>
   {
   public:
     PlannerTools(ros::NodeHandle& bt_nh);
@@ -75,9 +79,14 @@ namespace tools
 
     bool isGyro();
 
+    /**@brief 开关航向锁定：enable=true 时规划器锁存当前 yaw 并把小陀螺转速清零
+     * **/
+    void setYawHold(const bool enable ,const double target_yaw = 0.0);
+
   protected:
     using SetLimitVelBase = rm_common::ServiceCallerBase<rm_msgs::SetLimitVel>;
     using EnableGyroBase = rm_common::ServiceCallerBase<rm_msgs::EnableGyro>;
+    using EnableYawHoldBase = rm_common::ServiceCallerBase<rm_msgs::EnableYawHold>;
 
   private:
   };
@@ -123,6 +132,16 @@ namespace tools
      *@param yaw 上游不是 TRAJ 时用来兜底的当前实际 yaw(odom 下的 yaw 帧角)
      * **/
     void setZippedPitchHold(bool enable, double yaw);
+
+    /**@brief 主动下发一次云台 TRAJ 指令(odom 系)
+     *@param yaw 目标偏航角
+     *@param pitch 目标俯仰角
+     * **/
+    void sendGimbalTrajTo(double yaw, double pitch);
+
+    /**@brief 折叠姿态的 pitch 目标值(来自 pitch/zipped_pitch)
+     * **/
+    [[nodiscard]] double getZippedPitch() const;
 
     void setStackGimbalRate(double scale_base_yaw, double scale_yaw, double scale_pitch);
 
@@ -212,7 +231,8 @@ namespace tools
     };
 
     NavigationTools(BT::Blackboard& blackboard, perception::Subscriber& subscriber, perception::TfAccessor& tf_viewer,
-                    CmdTools& cmd_tools, PlannerTools& planner_tools, ros::NodeHandle& bt_nh);
+                    CmdTools& cmd_tools, PlannerTools& planner_tools, GimbalTools& gimbal_tools,
+                    ros::NodeHandle& bt_nh);
 
     actionlib::SimpleActionClient<mbf_msgs::MoveBaseAction>* getMbfClient() const;
 
@@ -225,6 +245,24 @@ namespace tools
      * **/
     void patrol(const geometry_msgs::PoseStamped& point, double residence_time_at_point, bool is_conduct_mode,
                 bool move_need_gyro, bool reached_need_gyro);
+
+    /**@brief 过洞状态机单步推进，任务节点每 tick 调一次
+     *@return true 表示本 tick 由过洞流程接管，任务节点直接 return RUNNING；
+     *        false 表示不需要过洞/已经过完，任务节点照常 patrol 自己的点
+     * **/
+    bool stepHoleCrossing();
+
+    /**@brief 过洞任务是否已进入不可打断阶段（到达第一个过洞点之后）
+     * **/
+    [[nodiscard]] bool isHoleMissionLocked() const;
+
+    /**@brief 强制中止过洞任务（manual/idle 切换时使用，不受锁保护）
+     * **/
+    void abortHoleMission();
+
+    /**@brief 获取移动中小陀螺转速（来自 auto/move_gyro_speed）
+     * **/
+    [[nodiscard]] double getMoveGyroSpeed() const;
 
     /**@brief 用于从all_zones中获取指定patrol_area_name中的巡航点，该函数维护patrol_sequential_index_，
      *通过更改index的方式实现多点巡航
@@ -278,9 +316,50 @@ namespace tools
                                            std::string& hole_name, bool& is_forward_hole);
 
   private:
+    enum class HoleCrossState
+    {
+      IDLE,
+      GO_PRE,
+      ALIGN,
+      ZIP,
+      GO_POST,
+      UNZIP,
+    };
+
+    struct HoleMission //过洞任务信息结构体
+    {
+      HoleCrossState state{HoleCrossState::IDLE};
+      std::string hole_name;
+      bool is_forward{false};
+      geometry_msgs::PoseStamped pre_point;
+      geometry_msgs::PoseStamped post_point;
+      double target_yaw{0.0};
+      ros::Time state_enter_time;
+      ros::Time align_start_time;
+      ros::Time align_settle_start_time;
+      bool goal_sent{false};
+    };
+
+    static constexpr double kHoleReachTolerance{0.1};
+    static constexpr double kHoleZippedDuration{0.3};
+    static constexpr double kHoleAlignSettleDuration{0.2};
+
     bool checkMbfClientState();
 
     void resetMbfClient();
+
+    void releasePatrolState();
+
+    /**@brief 初次进入过洞任务时，填充过洞任务结构体
+     *@return true为信息获取成功并且填充成功
+     * **/
+    bool enterHoleMission();
+
+    void holeMissionStep();
+
+    bool holeGoalReached(const geometry_msgs::PoseStamped& goal);
+
+    void applyPitchZipped(bool zipped);
 
     void reachGoalJudgement(const actionlib::SimpleClientGoalState& state,
                             const mbf_msgs::MoveBaseResultConstPtr& result);
@@ -302,6 +381,7 @@ namespace tools
     double chase_distance_ = 2.0;
     double chase_tolerance_ = 0.5;
     std::vector<double> slow_gyro_velocity_{1.4, 3.0, 1.7}; //[scale, period, bias] 小陀螺曲线参数，来自黑板 standby_velocity
+    double move_gyro_speed_{1.0}; //移动中小陀螺转速，来自黑板 move_gyro_speed
     CmdTools& cmd_tools_;
     int patrol_sequential_index_ = -1;
     std::string last_patrol_area_name_{};
@@ -314,11 +394,17 @@ namespace tools
 
     std::unordered_map<std::string, std::pair<geometry_msgs::Point, geometry_msgs::Point>> hole_half_points_;
     std::unordered_map<std::string, std::pair<geometry_msgs::Point, geometry_msgs::Point>> hole_door_lines_;
+    std::unordered_map<std::string, double> hole_line_yaws_;
+    HoleMission hole_mission_;
+    double road_area_align_yaw_tolerance_{0.06};
+    double road_area_align_angular_vel_{0.4};
+    double road_area_align_timeout_{5.0};
     geometry_msgs::PointStamped track_point_;
     geometry_msgs::PointStamped last_target_at_map_;
     ros::ServiceClient segment_crosses_obstacle_client_;
     service_processor::SearchEnablePoint::Response res_;
     PlannerTools& planner_tools_;
+    GimbalTools& gimbal_tools_;
   };
 
   class ControllerTools
@@ -415,6 +501,8 @@ namespace tools
 
     void resetTrajToCurrent();
 
+    void yawSlowRoundStep();
+
   private:
     perception::TfAccessor& tf_accessor_;
     CmdTools& cmd_tools_;
@@ -428,6 +516,15 @@ namespace tools
     double lidar_twist_last_yaw_{};
     ros::NodeHandle& bt_nh;
     ros::Time last_update_time_{};
+    double yaw_slow_round_yaw_vel_{0.0};
+    int yaw_slow_round_scan_range_circles_{0};
+    double yaw_slow_round_pitch_inside_vel_{0.0};
+    double yaw_slow_round_pitch_outside_vel_{0.0};
+    double yaw_slow_round_pitch_min_{0.0};
+    double yaw_slow_round_pitch_max_{0.0};
+    double yaw_slow_round_breach_thresholds_{0.0};
+    ros::Time yaw_slow_round_last_step_time_{};
+    static constexpr double kYawSlowRoundReentryGap{0.3};
   };
 
   class AutoAimTools
