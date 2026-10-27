@@ -117,7 +117,7 @@ namespace perception{
       register_subscriber<rm_msgs::EventData>(TopicId::EVENT_DATA,"/rm_referee/event_data");
       register_subscriber<rm_msgs::BulletAllowance>(TopicId::BULLET_ALLOWANCE,"/rm_referee/bullet_allowance_data");
       register_subscriber<nav_msgs::Path>(TopicId::GLOBAL_PLANNER_DATA,"/move_base_flex/GlobalPlanner/plan");
-      register_subscriber<rm_msgs::RobotsPositionData>(TopicId::ROBOT_POSITION,"robot_position");
+      register_subscriber<rm_msgs::RobotsPositionData>(TopicId::ROBOT_POSITION,"/rm_referee/robot_position");
       register_subscriber<rm_msgs::Buff>(TopicId::BUFF_DATA,"/rm_referee/robot_buff");
       register_subscriber<rm_msgs::RfidStatus>(TopicId::RFID_DATA,"/rm_referee/rfid_status_data");
       register_subscriber<rm_msgs::RadarToSentry>(TopicId::RADAR_TO_SENTRY_DATA,"/rm_referee/radar_to_sentry");

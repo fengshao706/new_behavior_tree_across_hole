@@ -58,6 +58,7 @@ namespace invincible_detection
       int confirm_samples{2}; // 同一方向连续 N 帧才确认状态切换（去抖窗口宽度）
       double normal_revive_invincible_sec{10.0}; // 普通机器人复活无敌时长
       double sentry_revive_invincible_sec{60.0}; // 敌方哨兵复活无敌时长
+      double position_timeout_sec{10.0}; // 敌方坐标槽有效期；超时视为无效，避免断流后继续用旧坐标做区域判定
     };
 
     /**@brief 构造：注入区域判定、坐标转换与数据源。
@@ -190,6 +191,10 @@ namespace invincible_detection
         }
       }
 
+      // 无 HP 数据 / 去抖未确认时按可攻击处理；非法序号已在上方提前返回
+      if (result.state == EnemyInvincibleState::UNKNOWN)
+        result.state = EnemyInvincibleState::ALIVE;
+
       // ---- 位置无敌性：对该角色坐标做逐目标判定 ----
       EnemyPos enemy_pos;
       switch (robot_index)
@@ -229,138 +234,130 @@ namespace invincible_detection
     void updateEnemyPositions()
     {
       const auto& track_ret = subscriber_.msgGetter<rm_msgs::TrackData>(perception::Subscriber::TopicId::TRACK_DATA);
+      const auto& back_camera = subscriber_.msgGetter<rm_msgs::BackData>(perception::Subscriber::TopicId::BACK_DATA);
       const auto& radar_ret = subscriber_.msgGetter<rm_msgs::RadarWirelessEnemyRobotPos>(
         perception::Subscriber::TopicId::RADAR_WIRELESS_ENEMY_ROBOT_POS);
       const rm_msgs::RadarWirelessEnemyRobotPos& msg = radar_ret.message;
 
-      // ---- track 更新：仅真正锁敌且 id 合法(1~6)时参与竞争 ----
-      if (track_ret.message.tracking && track_ret.message.id >= 1 && track_ret.message.id <= 6)
+      // ---- back_camera 更新：目标坐标位于 odom，转到 map 后按时间戳写槽 ----
+      if (!back_camera.message.targets.empty())
       {
-        const auto track_to_map = tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::MAP,
-                                                              perception::TfAccessor::FrameId::TRACK);
+        try
+        {
+          const auto odom_to_map = tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::MAP,
+                                                               perception::TfAccessor::FrameId::ODOM);
+          for (const auto& target : back_camera.message.targets)
+          {
+            EnemyPos* slot = nullptr;
+            switch (target.id)
+            {
+            case 1: slot = &hero_; break;
+            case 2: slot = &engineer_; break;
+            case 3: slot = &standard3_; break;
+            case 4: slot = &standard4_; break;
+            case 5: slot = &aerial_; break;
+            case 7: slot = &sentry_; break; // 后相机编号 7 对应哨兵
+            default: break;
+            }
+            if (slot == nullptr || (slot->valid && back_camera.stamp <= slot->stamp))
+              continue;
 
-        // id→角色映射（1=hero 2=engineer 3=infantry_3 4=infantry_4 5=aerial 6=sentry）。
-        // 每条先看时间戳是否更新再写
-        if (track_ret.message.id == 1 && (!hero_.valid || track_ret.stamp > hero_.stamp))
-        {
-          hero_.pos.x = track_to_map.transform.translation.x;
-          hero_.pos.y = track_to_map.transform.translation.y;
-          hero_.pos.z = 0.0;
-          hero_.stamp = track_ret.stamp;
-          hero_.valid = true;
+            geometry_msgs::PointStamped point_in_odom;
+            point_in_odom.header = back_camera.message.header;
+            point_in_odom.header.frame_id = "odom";
+            point_in_odom.point = target.position;
+
+            geometry_msgs::PointStamped point_in_map;
+            tf2::doTransform(point_in_odom, point_in_map, odom_to_map);
+
+            slot->pos = point_in_map.point;
+            slot->pos.z = 0.0;
+            slot->stamp = back_camera.stamp;
+            slot->valid = true;
+          }
         }
-        else if (track_ret.message.id == 2 && (!engineer_.valid || track_ret.stamp > engineer_.stamp))
+        catch (const tf2::TransformException& ex)
         {
-          engineer_.pos.x = track_to_map.transform.translation.x;
-          engineer_.pos.y = track_to_map.transform.translation.y;
-          engineer_.pos.z = 0.0;
-          engineer_.stamp = track_ret.stamp;
-          engineer_.valid = true;
+          ROS_WARN_THROTTLE(0.5, "[invincible] odom to map tf failed: %s", ex.what());
         }
-        else if (track_ret.message.id == 3 && (!standard3_.valid || track_ret.stamp > standard3_.stamp))
+      }
+
+      // ---- track 更新：仅真正锁敌且 id 合法(1~6)时参与竞争 ----
+      if (track_ret.message.tracking && track_ret.message.id >= 1 && track_ret.message.id <= 6 &&
+          !track_ret.message.header.frame_id.empty())
+      {
+        try
         {
-          standard3_.pos.x = track_to_map.transform.translation.x;
-          standard3_.pos.y = track_to_map.transform.translation.y;
-          standard3_.pos.z = 0.0;
-          standard3_.stamp = track_ret.stamp;
-          standard3_.valid = true;
+          const auto track_to_map = tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::MAP,
+                                                                perception::TfAccessor::FrameId::TRACK);
+
+          EnemyPos* slot = nullptr;
+          switch (track_ret.message.id)
+          {
+          case 1: slot = &hero_; break;
+          case 2: slot = &engineer_; break;
+          case 3: slot = &standard3_; break;
+          case 4: slot = &standard4_; break;
+          case 5: slot = &aerial_; break;
+          case 6: slot = &sentry_; break;
+          default: break;
+          }
+          if (slot != nullptr && (!slot->valid || track_ret.stamp > slot->stamp))
+          {
+            slot->pos.x = track_to_map.transform.translation.x;
+            slot->pos.y = track_to_map.transform.translation.y;
+            slot->pos.z = 0.0;
+            slot->stamp = track_ret.stamp;
+            slot->valid = true;
+          }
         }
-        else if (track_ret.message.id == 4 && (!standard4_.valid || track_ret.stamp > standard4_.stamp))
+        catch (const tf2::TransformException& ex)
         {
-          standard4_.pos.x = track_to_map.transform.translation.x;
-          standard4_.pos.y = track_to_map.transform.translation.y;
-          standard4_.pos.z = 0.0;
-          standard4_.stamp = track_ret.stamp;
-          standard4_.valid = true;
-        }
-        else if (track_ret.message.id == 5 && (!aerial_.valid || track_ret.stamp > aerial_.stamp))
-        {
-          aerial_.pos.x = track_to_map.transform.translation.x;
-          aerial_.pos.y = track_to_map.transform.translation.y;
-          aerial_.pos.z = 0.0;
-          aerial_.stamp = track_ret.stamp;
-          aerial_.valid = true;
-        }
-        else if (track_ret.message.id == 6 && (!sentry_.valid || track_ret.stamp > sentry_.stamp))
-        {
-          sentry_.pos.x = track_to_map.transform.translation.x;
-          sentry_.pos.y = track_to_map.transform.translation.y;
-          sentry_.pos.z = 0.0;
-          sentry_.stamp = track_ret.stamp;
-          sentry_.valid = true;
+          ROS_WARN_THROTTLE(0.5, "[invincible] track tf failed: %s", ex.what());
         }
       }
 
       // ---- 雷达更新：逐角色平铺，与 track 共享同一把锁；原始厘米需 ×0.01 转米 ----
-      if (msg.hero_position_x || msg.hero_position_y)
+      struct RadarPos
       {
-        if (!hero_.valid || radar_ret.stamp > hero_.stamp)
+        std::uint16_t x;
+        std::uint16_t y;
+        EnemyPos* slot;
+      };
+      const RadarPos radar_positions[] = {
+        { msg.hero_position_x, msg.hero_position_y, &hero_ },
+        { msg.engineer_position_x, msg.engineer_position_y, &engineer_ },
+        { msg.infantry_3_position_x, msg.infantry_3_position_y, &standard3_ },
+        { msg.infantry_4_position_x, msg.infantry_4_position_y, &standard4_ },
+        { msg.aerial_position_x, msg.aerial_position_y, &aerial_ },
+        { msg.sentry_position_x, msg.sentry_position_y, &sentry_ },
+      };
+      for (const auto& radar_pos : radar_positions)
+      {
+        if ((radar_pos.x || radar_pos.y) &&
+          (!radar_pos.slot->valid || radar_ret.stamp > radar_pos.slot->stamp))
         {
           geometry_msgs::PoseStamped map_pose;
-          mini_map_tools_.targetPoseTransform(msg.hero_position_x * 0.01f, msg.hero_position_y * 0.01f, &map_pose);
-          hero_.pos = map_pose.pose.position;
-          hero_.stamp = radar_ret.stamp;
-          hero_.valid = true;
+          mini_map_tools_.targetPoseTransform(radar_pos.x * 0.01f, radar_pos.y * 0.01f, &map_pose);
+          radar_pos.slot->pos = map_pose.pose.position;
+          radar_pos.slot->stamp = radar_ret.stamp;
+          radar_pos.slot->valid = true;
         }
       }
-      if (msg.engineer_position_x || msg.engineer_position_y)
+
+      // 三个来源都可能断流，统一按写入时间做过期
+      const ros::Time now = ros::Time::now();
+      const auto expire_if_stale = [&](EnemyPos& slot)
       {
-        if (!engineer_.valid || radar_ret.stamp > engineer_.stamp)
-        {
-          geometry_msgs::PoseStamped map_pose;
-          mini_map_tools_.targetPoseTransform(msg.engineer_position_x * 0.01f, msg.engineer_position_y * 0.01f,
-                                              &map_pose);
-          engineer_.pos = map_pose.pose.position;
-          engineer_.stamp = radar_ret.stamp;
-          engineer_.valid = true;
-        }
-      }
-      if (msg.infantry_3_position_x || msg.infantry_3_position_y)
-      {
-        if (!standard3_.valid || radar_ret.stamp > standard3_.stamp)
-        {
-          geometry_msgs::PoseStamped map_pose;
-          mini_map_tools_.targetPoseTransform(msg.infantry_3_position_x * 0.01f, msg.infantry_3_position_y * 0.01f,
-                                              &map_pose);
-          standard3_.pos = map_pose.pose.position;
-          standard3_.stamp = radar_ret.stamp;
-          standard3_.valid = true;
-        }
-      }
-      if (msg.infantry_4_position_x || msg.infantry_4_position_y)
-      {
-        if (!standard4_.valid || radar_ret.stamp > standard4_.stamp)
-        {
-          geometry_msgs::PoseStamped map_pose;
-          mini_map_tools_.targetPoseTransform(msg.infantry_4_position_x * 0.01f, msg.infantry_4_position_y * 0.01f,
-                                              &map_pose);
-          standard4_.pos = map_pose.pose.position;
-          standard4_.stamp = radar_ret.stamp;
-          standard4_.valid = true;
-        }
-      }
-      if (msg.aerial_position_x || msg.aerial_position_y)
-      {
-        if (!aerial_.valid || radar_ret.stamp > aerial_.stamp)
-        {
-          geometry_msgs::PoseStamped map_pose;
-          mini_map_tools_.targetPoseTransform(msg.aerial_position_x * 0.01f, msg.aerial_position_y * 0.01f, &map_pose);
-          aerial_.pos = map_pose.pose.position;
-          aerial_.stamp = radar_ret.stamp;
-          aerial_.valid = true;
-        }
-      }
-      if (msg.sentry_position_x || msg.sentry_position_y)
-      {
-        if (!sentry_.valid || radar_ret.stamp > sentry_.stamp)
-        {
-          geometry_msgs::PoseStamped map_pose;
-          mini_map_tools_.targetPoseTransform(msg.sentry_position_x * 0.01f, msg.sentry_position_y * 0.01f, &map_pose);
-          sentry_.pos = map_pose.pose.position;
-          sentry_.stamp = radar_ret.stamp;
-          sentry_.valid = true;
-        }
-      }
+        if (slot.valid && now - slot.stamp > ros::Duration(config_.position_timeout_sec))
+          slot.valid = false;
+      };
+      expire_if_stale(hero_);
+      expire_if_stale(engineer_);
+      expire_if_stale(standard3_);
+      expire_if_stale(standard4_);
+      expire_if_stale(aerial_);
+      expire_if_stale(sentry_);
     }
 
   private:

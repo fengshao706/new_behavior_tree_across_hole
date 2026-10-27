@@ -2,6 +2,8 @@
 // Created by root on 2026/5/10.
 //
 #include "common/tools.h"
+#include <algorithm>
+#include <cstddef>
 #include <angles/angles.h>
 
 namespace tools
@@ -413,7 +415,6 @@ namespace tools
   {
     if (isHoleMissionLocked())
       move_need_gyro = false;
-    ROS_INFO_THROTTLE(0.5,"%d",static_cast<int>(patrol_state_));
     cmd_tools_.getSenders()->chassis_command_sender_->setMode(rm_msgs::ChassisCmd::RAW);
     cmd_tools_.getSenders()->chassis_command_sender_->getMsg()->command_source_frame = "base_link";
     ros::Time time = ros::Time::now();
@@ -597,6 +598,7 @@ namespace tools
     planner_tools_.setYawHold(false);
     has_determined_goal_ = false;
     hole_mission_ = HoleMission{};
+    blackboard_.set<bool>("is_mission_lock_gimbal", false);
   }
 
   void NavigationTools::abortHoleMission()
@@ -613,15 +615,18 @@ namespace tools
     patrol_state_ = PatrolState::IDLE;
     has_determined_goal_ = false;
     hole_mission_ = HoleMission{};
+    blackboard_.set<bool>("is_mission_lock_gimbal", false);
   }
 
   bool NavigationTools::stepHoleCrossing()
   {
     if (hole_mission_.state == HoleCrossState::IDLE && !enterHoleMission()) //判定是否进入过洞任务
     {
+      blackboard_.set<bool>("is_mission_lock_gimbal", false);
       return false;
     }
     holeMissionStep();
+    blackboard_.set<bool>("is_mission_lock_gimbal", isHoleMissionLocked());
     return true;
   }
 
@@ -630,7 +635,6 @@ namespace tools
     const auto path = subscriber_.msgGetter<nav_msgs::Path>(perception::Subscriber::TopicId::PLAN);
     if (ros::Time::now() - path.stamp > ros::Duration(0.3))
     {
-      ROS_WARN_THROTTLE(0.5, "stepHoleCrossing can not get path !!!");
       return false;
     }
     if (path.message.poses.size() <= 2)
@@ -746,6 +750,7 @@ namespace tools
         if (patrol_state_ == PatrolState::TIMEOUT)
         {
           ROS_WARN("[hole] patrol timeout, abort mission");
+          getMbfClient()->cancelGoal();
           planner_tools_.setYawHold(false);
           applyPitchZipped(false);
           releasePatrolState();
@@ -754,9 +759,12 @@ namespace tools
         }
         if (hole_mission_.state != HoleCrossState::GO_POST)
         {
-          gimbal_tools_.yawSlowRoundStep(); //去第一个点途中保持云台旋转扫描
+          bool track_lock = false;
+          blackboard_.get<bool>("is_track_lock_gimbal", track_lock);
+          if (!track_lock)
+            gimbal_tools_.yawSlowRoundStep(); //去第一个点途中保持云台旋转扫描
         }
-        patrol(goal, 5.0, false, hole_mission_.state == HoleCrossState::GO_PRE, false);
+        patrol(goal, 0.1, false, hole_mission_.state == HoleCrossState::GO_PRE, false);
         break;
       }
 
@@ -957,60 +965,97 @@ namespace tools
     return polygons_in_which;
   }
 
-  bool NavigationTools::chase()
+  bool NavigationTools::chase(bool restricted)
   {
     ros::Time time = ros::Time::now();
-    if (time - last_chase_time_ > ros::Duration(1.0 / chase_freq_))
-    {
-      last_chase_time_ = ros::Time::now();
-      blackboard_.set<int>("sentry_intention",static_cast<int>(types::SentryIntention::AttackAtTheTargetPoint));
-      geometry_msgs::PointStamped target_at_map;
-      try
-      {
-        track_point_.point = subscriber_.msgGetter<rm_msgs::TrackData>(perception::Subscriber::TopicId::TRACK_DATA).message.position;
-        geometry_msgs::TransformStamped transform_stamped =
-            tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::MAP, perception::TfAccessor::FrameId::TRACK);
-
-        tf2::doTransform(track_point_, target_at_map, transform_stamped);
-      }
-      catch (tf2::TransformException& ex)
-      {
-        ROS_ERROR_THROTTLE(0.5, "Failed to transform point: %s", ex.what());
-        return false;
-      }
-      if (std::hypot(target_at_map.point.x - last_target_at_map_.point.x , target_at_map.point.y - last_target_at_map_.point.y) < 0.1)
-      {
-        ROS_INFO("target at map move too short , skip!");
-        return true;
-      }
-      last_target_at_map_ = target_at_map;
-      geometry_msgs::Point robot_at_map;
-      try
-      {
-        geometry_msgs::TransformStamped robot_in_map =
-            tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::MAP, perception::TfAccessor::FrameId::BASE_LINK);
-        robot_at_map.x = robot_in_map.transform.translation.x;
-        robot_at_map.y = robot_in_map.transform.translation.y;
-        robot_at_map.z = robot_in_map.transform.translation.z;
-      }
-      catch (tf2::TransformException& ex)
-      {
-        ROS_ERROR_THROTTLE(0.5, "Failed to transform robot pose: %s", ex.what());
-        return false;
-      }
-
-      const geometry_msgs::Point chase_point = getChasePoint(target_at_map.point, robot_at_map);
-
-      mbf_msgs::MoveBaseGoal mbf_goal;
-      mbf_goal.target_pose.header.frame_id = "map";
-      mbf_goal.target_pose.pose.position = chase_point;
-      mbf_goal.target_pose.pose.orientation = tf2::toMsg(tf2::Quaternion(0, 0, 0, 1));
-      mbf_goal.direct_track = !res_.is_block_on_line;
-      if (checkMbfClientState())
-        mbf_client_->sendGoal(mbf_goal);
+    if (time - last_chase_time_ <= ros::Duration(1.0 / chase_freq_))
       return true;
+
+    last_chase_time_ = time;
+    geometry_msgs::PointStamped target_at_map;
+    try
+    {
+      track_point_.point = subscriber_.msgGetter<rm_msgs::TrackData>(
+          perception::Subscriber::TopicId::TRACK_DATA).message.position;
+      geometry_msgs::TransformStamped transform_stamped =
+          tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::MAP, perception::TfAccessor::FrameId::TRACK);
+      tf2::doTransform(track_point_, target_at_map, transform_stamped);
     }
+    catch (tf2::TransformException& ex)
+    {
+      ROS_ERROR_THROTTLE(0.5, "Failed to transform point: %s", ex.what());
+      return false;
+    }
+
+    geometry_msgs::Point robot_at_map;
+    try
+    {
+      geometry_msgs::TransformStamped robot_in_map =
+          tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::MAP, perception::TfAccessor::FrameId::BASE_LINK);
+      robot_at_map.x = robot_in_map.transform.translation.x;
+      robot_at_map.y = robot_in_map.transform.translation.y;
+      robot_at_map.z = robot_in_map.transform.translation.z;
+    }
+    catch (tf2::TransformException& ex)
+    {
+      ROS_ERROR_THROTTLE(0.5, "Failed to transform robot pose: %s", ex.what());
+      return false;
+    }
+
+    int boundary_ok = -1;
+    geometry_msgs::Point chase_point;
+    if (restricted)
+    {
+      boundary_ok = getRestrictedChasePoint(target_at_map.point, robot_at_map, chase_point) ? 1 : 0;
+      if (boundary_ok == 0)
+        chase_point = robot_at_map; // 目标仍在当前区域内：原地停住
+    }
+    else
+    {
+      chase_point = getChasePoint(target_at_map.point, robot_at_map);
+    }
+
+    const bool mode_changed = (restricted != last_restricted_);
+    last_restricted_ = restricted;
+
+    const double drift = has_chase_goal_
+                           ? std::hypot(chase_point.x - last_chase_goal_.x, chase_point.y - last_chase_goal_.y)
+                           : 0.0;
+    const bool rechase = !has_chase_goal_ || mode_changed || drift > kChaseRechaseDistance;
+    if (rechase)
+    {
+      releasePatrolState();
+      last_chase_goal_ = chase_point;
+      has_chase_goal_ = true;
+      ROS_INFO("[BT][chase] goal mode=%s boundary_ok=%d rechase=1 drift=%.2f target=(%.2f,%.2f) robot=(%.2f,%.2f) chase=(%.2f,%.2f)",
+               restricted ? "RESTRICTED" : "ALLOW", boundary_ok, drift,
+               target_at_map.point.x, target_at_map.point.y,
+               robot_at_map.x, robot_at_map.y,
+               last_chase_goal_.x, last_chase_goal_.y);
+    }
+    else
+    {
+      ROS_INFO_THROTTLE(1.0, "[BT][chase] goal mode=%s state=%d target=(%.2f,%.2f) robot=(%.2f,%.2f) chase=(%.2f,%.2f)",
+                        restricted ? "RESTRICTED" : "ALLOW", static_cast<int>(patrol_state_),
+                        target_at_map.point.x, target_at_map.point.y,
+                        robot_at_map.x, robot_at_map.y,
+                        last_chase_goal_.x, last_chase_goal_.y);
+    }
+
+    geometry_msgs::PoseStamped chase_goal;
+    chase_goal.header.frame_id = "map";
+    chase_goal.pose.position = last_chase_goal_;
+    chase_goal.pose.orientation = tf2::toMsg(tf2::Quaternion(0, 0, 0, 1));
+    patrol(chase_goal, kChaseResidenceSec, false, true, true);
+    blackboard_.set<int>("sentry_intention", static_cast<int>(types::SentryIntention::AttackAtTheTargetPoint));
     return true;
+  }
+
+  void NavigationTools::resetChaseState()
+  {
+    has_chase_goal_ = false;
+    last_restricted_ = false;
+    releasePatrolState();
   }
 
   geometry_msgs::Point NavigationTools::getChasePoint(const geometry_msgs::Point &target_point , const geometry_msgs::Point &robot_point)
@@ -1045,7 +1090,7 @@ namespace tools
           target_pose.pose.position.y = goal_y;
           target_pose.pose.orientation = tf2::toMsg(tf2::Quaternion(0, 0, 0, 1));
           find_pose = true;
-          ROS_INFO("find pose.");
+          ROS_INFO_THROTTLE(1.0, "find pose.");
         }
         if (i > 0)
           i = -i;
@@ -1062,6 +1107,93 @@ namespace tools
     res_.move_point = target_pose;
     res_.is_block_on_line = segmentCrossesObstacle(target_x, target_y, robot_x, robot_y);
     return target_pose.pose.position;
+  }
+
+  bool NavigationTools::getRestrictedChasePoint(const geometry_msgs::Point& target_point,
+                                                const geometry_msgs::Point& robot_point,
+                                                geometry_msgs::Point& out_point,
+                                                double margin)
+  {
+    const auto regions = determinePolygonsInWhich(robot_point);
+    if (regions.empty())
+    {
+      out_point = robot_point;
+      return true;
+    }
+
+    const double dx = target_point.x - robot_point.x;
+    const double dy = target_point.y - robot_point.y;
+    const double distance = std::hypot(dx, dy);
+    if (distance < 1e-9)
+      return false;
+
+    bool found = false;
+    bool has_degenerate = false;
+    double best_t = 0.0;
+
+    for (const auto& region_name : regions)
+    {
+      const auto region_it = pos_detection_polygons.find(region_name);
+      if (region_it == pos_detection_polygons.end() || region_it->second.size() < 3)
+        continue;
+
+      const auto& polygon = region_it->second;
+      if (isPointInPolygon(target_point, polygon))
+        continue;
+
+      bool region_hit = false;
+      double region_best_t = 0.0;
+      for (std::size_t i = 0; i < polygon.size(); ++i)
+      {
+        const auto& a = polygon[i].point;
+        const auto& b = polygon[(i + 1) % polygon.size()].point;
+        double t = 0.0;
+        if (!segmentIntersectionParam(robot_point, target_point, a, b, t))
+          continue;
+        if (t <= 1e-6 || t > 1.0 + 1e-6)
+          continue;
+        if (!region_hit || t < region_best_t)
+        {
+          region_hit = true;
+          region_best_t = t;
+        }
+      }
+
+      if (region_hit)
+      {
+        if (!found || region_best_t < best_t)
+        {
+          found = true;
+          best_t = region_best_t;
+        }
+      }
+      else
+      {
+        has_degenerate = true;
+      }
+    }
+
+    if (!found)
+    {
+      if (has_degenerate)
+      {
+        out_point = robot_point;
+        return true;
+      }
+      return false;
+    }
+
+    out_point.x = robot_point.x + best_t * dx;
+    out_point.y = robot_point.y + best_t * dy;
+    out_point.z = 0.0;
+
+    const double effective_margin = std::min(margin, 0.5 * best_t * distance);
+    if (effective_margin > 0.0)
+    {
+      out_point.x -= effective_margin * dx / distance;
+      out_point.y -= effective_margin * dy / distance;
+    }
+    return true;
   }
 
   bool NavigationTools::segmentCrossesObstacle(double x1, double y1, double x2, double y2)
@@ -1098,6 +1230,31 @@ namespace tools
     // 严格相交：任意一条线段的两个端点分居另一条线段两侧
     return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) &&
            ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+  }
+
+  bool NavigationTools::segmentIntersectionParam(const geometry_msgs::Point& robot,
+                                                 const geometry_msgs::Point& target,
+                                                 const geometry_msgs::Point& a,
+                                                 const geometry_msgs::Point& b,
+                                                 double& t_out)
+  {
+    const double dx = target.x - robot.x;
+    const double dy = target.y - robot.y;
+    const double ex = b.x - a.x;
+    const double ey = b.y - a.y;
+    const double den = dx * ey - dy * ex;
+    if (std::abs(den) < 1e-9)
+      return false;
+
+    const double wx = a.x - robot.x;
+    const double wy = a.y - robot.y;
+    const double t = (wx * ey - wy * ex) / den;
+    const double u = (wx * dy - wy * dx) / den;
+    if (u < -1e-6 || u > 1.0 + 1e-6)
+      return false;
+
+    t_out = t;
+    return true;
   }
 
   bool NavigationTools::detectIsPassingHole(const geometry_msgs::Point& point1, const geometry_msgs::Point& point2)

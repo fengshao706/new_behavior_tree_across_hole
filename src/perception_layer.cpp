@@ -1,3 +1,5 @@
+#include <tf2/exceptions.h>
+
 #include "perception_layer.h"
 
 namespace perception
@@ -9,7 +11,8 @@ namespace perception
 
   geometry_msgs::TransformStamped TfAccessor::getTfTransform(const FrameId &target_frame,const FrameId &source_frame) const
   {
-    ROS_ASSERT(target_frame != FrameId::TRACK);
+    if (target_frame == FrameId::TRACK)
+      throw tf2::InvalidArgumentException("FrameId::TRACK can only be used as source_frame");
     if (source_frame != FrameId::TRACK){
       return tf_buffer_.lookupTransform(frame_map.at(target_frame),
                                         frame_map.at(source_frame), ros::Time(0), ros::Duration(0.05));

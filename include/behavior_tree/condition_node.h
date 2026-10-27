@@ -122,16 +122,26 @@ namespace condition_node
         trigger_hp = 30;
       }
 
-      uint16_t remain_hp = subscriber_.msgGetter<rm_msgs::GameRobotStatus>(perception::Subscriber::TopicId::GAME_ROBOT_STATUS).message.remain_hp;
+      const auto hp_msg = subscriber_.msgGetter<rm_msgs::GameRobotStatus>(
+          perception::Subscriber::TopicId::GAME_ROBOT_STATUS);
 
-      bool is_urgent = remain_hp < trigger_hp;
-      BT::NodeStatus status = is_urgent == true ? BT::NodeStatus::SUCCESS : BT::NodeStatus::FAILURE;
+      if (ros::Time::now() - hp_msg.stamp <= ros::Duration(1.0))
+      {
+        const int remain_hp = static_cast<int>(hp_msg.message.remain_hp);
+        const int max_hp = static_cast<int>(hp_msg.message.max_hp);
 
-      return status;
+        if (remain_hp < trigger_hp)
+          latched_ = true;
+        else if (max_hp > 0 && remain_hp >= max_hp)
+          latched_ = false;
+      }
+
+      return latched_ ? BT::NodeStatus::SUCCESS : BT::NodeStatus::FAILURE;
     }
 
   private:
     perception::Subscriber& subscriber_;
+    bool latched_{false};
   };
 
   class IsNeedAvoidDrone : public BT::ConditionNode //TODO : 未完成逻辑
@@ -565,13 +575,22 @@ namespace condition_node
 
     static BT::PortsList providedPorts()
     {
-      return {BT::InputPort<std::vector<uint8_t>>("aim_priority")};
+      return {BT::InputPort<std::vector<uint8_t>>("aim_priority"),
+                  BT::InputPort<types::EnemyInvincibleTable>("enemy_invincible_table"),
+                        BT::OutputPort<bool>("is_track_lock_gimbal"),
+                        BT::InputPort<bool>("is_mission_lock_gimbal")};
     }
 
     BT::NodeStatus tick() override
     {
+      if (getInput<bool>("is_mission_lock_gimbal").value() == true)
+      {
+        return BT::NodeStatus::FAILURE;
+      }
+
       if (ros::Time::now() - last_inverse_time_ < ros::Duration(0.3))
       {
+        setOutput<bool>("is_track_lock_gimbal",true);
         return BT::NodeStatus::SUCCESS;
       }
 
@@ -581,6 +600,26 @@ namespace condition_node
         ROS_ERROR("[BT] IsNeedInverseGimbal can not read input [aim_priority]");
         return BT::NodeStatus::FAILURE;
       }
+
+      types::EnemyInvincibleTable enemy_table;
+      if (!getInput<types::EnemyInvincibleTable>("enemy_invincible_table", enemy_table))
+      {
+        ROS_ERROR("[BT] IsNeedInverseGimbal can not read input [enemy_invincible_table]");
+        return BT::NodeStatus::FAILURE;
+      }
+      const auto life_info = [&enemy_table](const int id) -> const types::EnemyInvincibleInfo*
+      {
+        switch (id)
+        {
+        case 1: return &enemy_table.hero;
+        case 2: return &enemy_table.engineer;
+        case 3: return &enemy_table.infantry_3;
+        case 4: return &enemy_table.infantry_4;
+        case 5: return &enemy_table.aerial;
+        case 7: return &enemy_table.sentry;
+        default: return nullptr;
+        }
+      };
 
       const auto& detections = subscriber_.msgGetter<rm_msgs::BackData>(
           perception::Subscriber::TopicId::BACK_DATA).message.targets;
@@ -596,6 +635,11 @@ namespace condition_node
       for (const auto& detection : detections)
       {
         if (detection.id < 1 || static_cast<size_t>(detection.id) > aim_priority.size())
+        {
+          continue;
+        }
+        const types::EnemyInvincibleInfo* info = life_info(detection.id);
+        if (info != nullptr && info->state != types::EnemyInvincibleState::ALIVE) //不是alive的时候跳过
         {
           continue;
         }
@@ -645,19 +689,53 @@ namespace condition_node
 
     static BT::PortsList providedPorts()
     {
-      return {BT::OutputPort<bool>("is_track_lock_gimbal")}; //用于在进入track模式的时候锁定云台不再自转
+      return {BT::OutputPort<bool>("is_track_lock_gimbal"), //用于在进入track模式的时候锁定云台不再自转
+                   BT::InputPort<types::EnemyInvincibleTable>("enemy_invincible_table"),
+                      BT::InputPort<bool>("is_mission_lock_gimbal")};
     }
 
     BT::NodeStatus tick() override
     {
-      auto track_id = subscriber_.msgGetter<rm_msgs::TrackData>(perception::Subscriber::TopicId::TRACK_DATA).message.id;
-
-      if (track_id != 0)
+      if (getInput<bool>("is_mission_lock_gimbal").value() == true)
       {
-
+        return BT::NodeStatus::FAILURE;
       }
 
-      return track_id != 0 ? BT::NodeStatus::SUCCESS : BT::NodeStatus::FAILURE;
+      const auto track = subscriber_.msgGetter<rm_msgs::TrackData>(
+          perception::Subscriber::TopicId::TRACK_DATA);
+      const int track_id = track.message.id;
+      const bool track_fresh = ros::Time::now() - track.stamp <= ros::Duration(1.0);
+      if (track_id == 0 || !track_fresh)
+      {
+        return BT::NodeStatus::FAILURE;
+      }
+
+      types::EnemyInvincibleTable enemy_table;
+      if (!getInput<types::EnemyInvincibleTable>("enemy_invincible_table", enemy_table))
+      {
+        ROS_ERROR("[BT] IsTargetEffective can not read input [enemy_invincible_table]");
+        return BT::NodeStatus::FAILURE;
+      }
+
+      const types::EnemyInvincibleInfo* info = nullptr;
+      switch (track_id)
+      {
+      case 1: info = &enemy_table.hero; break;
+      case 2: info = &enemy_table.engineer; break;
+      case 3: info = &enemy_table.infantry_3; break;
+      case 4: info = &enemy_table.infantry_4; break;
+      case 5: info = &enemy_table.aerial; break;
+      case 6: info = &enemy_table.sentry; break;
+      default: break;
+      }
+
+      if (info != nullptr && info->state != types::EnemyInvincibleState::ALIVE)
+      {
+        return BT::NodeStatus::FAILURE;
+      }
+
+      setOutput<bool>("is_track_lock_gimbal",true);
+      return BT::NodeStatus::SUCCESS;
     }
 
   private:
@@ -738,44 +816,64 @@ namespace condition_node
 
     static BT::PortsList providedPorts()
     {
-      return {BT::InputPort<int>("gimbal_mode"),
-                BT::InputPort<int>("chassis_mode"),
-                  BT::InputPort<double>("game_total_time"),
+      return {BT::InputPort<double>("game_total_time"),
                   BT::InputPort<bool>("enable_chase"),
-                  BT::InputPort<std::vector<chase_policy::ChaseRestrictedZoneConfig>>("chase_restricted_zones")};
+                  BT::InputPort<std::vector<chase_policy::ChaseRestrictedZoneConfig>>("chase_restricted_zones"),
+                      BT::OutputPort<chase_policy::ChaseJudgeResult>("chase_judge_result")};
     }
 
     BT::NodeStatus tick() override
     {
       double present_time = getInput<double>("game_total_time").value() - subscriber_.msgGetter<rm_msgs::GameStatus>(perception::Subscriber::TopicId::GAME_STATUS).message.stage_remain_time;
 
-      geometry_msgs::TransformStamped cur_in_map =
-    tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::MAP,
-                                perception::TfAccessor::FrameId::BASE_LINK); //获取机器人的当前位置
-      geometry_msgs::TransformStamped target_in_map = tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::MAP , perception::TfAccessor::FrameId::TRACK);
+      geometry_msgs::TransformStamped cur_in_map;
+      geometry_msgs::TransformStamped odom2map;
+      try
+      {
+        cur_in_map = tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::MAP,
+                                                 perception::TfAccessor::FrameId::BASE_LINK);
+        odom2map = tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::MAP,
+                                                    perception::TfAccessor::FrameId::ODOM);
+      }
+      catch (const tf2::TransformException& ex)
+      {
+        ROS_WARN_THROTTLE(0.5, "[BT] IsAllowChase tf failed: %s", ex.what());
+        setOutput<chase_policy::ChaseJudgeResult>("chase_judge_result", chase_policy::ChaseJudgeResult::PROHIBITED);
+        if (!has_last_result_ || last_result_ != chase_policy::ChaseJudgeResult::PROHIBITED)
+          ROS_INFO_STREAM("[BT][chase] gate result=PROHIBITED reason=tf_failed err=" << ex.what());
+        else
+          ROS_INFO_STREAM_THROTTLE(1.0, "[BT][chase] gate result=PROHIBITED reason=tf_failed");
+        last_result_ = chase_policy::ChaseJudgeResult::PROHIBITED;
+        has_last_result_ = true;
+        return BT::NodeStatus::FAILURE;
+      }
       geometry_msgs::Point cur_position; //当前自身位置
       geometry_msgs::Point target_position; //目标位置
       cur_position.x = cur_in_map.transform.translation.x;
       cur_position.y = cur_in_map.transform.translation.y;
       cur_position.z = cur_in_map.transform.translation.z;
-      target_position.x = target_in_map.transform.translation.x;
-      target_position.y = target_in_map.transform.translation.y;
-      target_position.z = target_in_map.transform.translation.z;
+      target_position = subscriber_.msgGetter<rm_msgs::TrackData>(perception::Subscriber::TopicId::TRACK_DATA).message.position;
+      tf2::doTransform(target_position,target_position,odom2map);
+
+      static constexpr double kLosQueryPeriod = 0.2; // 5 Hz
+      const ros::Time los_now = ros::Time::now();
+      if (los_now - los_last_query_ > ros::Duration(kLosQueryPeriod))
+      {
+        los_blocked_ = navigation_tools_.segmentCrossesObstacle(
+            target_position.x, target_position.y, cur_position.x, cur_position.y);
+        los_last_query_ = los_now;
+      }
 
       std::unordered_set<std::string> cur_area_names = navigation_tools_.determinePolygonsInWhich(cur_position);
       std::unordered_set<std::string> target_area_names = navigation_tools_.determinePolygonsInWhich(target_position);
 
       chase_policy::ChaseGateInput chase_gate_input;
       getInput<bool>("enable_chase", chase_gate_input.enabled);
-      chase_gate_input.track_enemy = getInput<int>("gimbal_mode") == static_cast<int>(types::GimbalMode::TrackEnemy);
-      chase_gate_input.current_mode_is_chase = getInput<int>("chassis_mode") == static_cast<int>(types::ChassisMode::Chase);
-      chase_gate_input.goal_active = navigation_tools_.getMbfClient()->getState() == actionlib::SimpleClientGoalState::ACTIVE || navigation_tools_.getMbfClient()->getState() == actionlib::SimpleClientGoalState::PENDING;
-      chase_gate_input.last_track_time = subscriber_.msgGetter<rm_msgs::TrackData>(perception::Subscriber::TopicId::TRACK_DATA).stamp.toSec();
-      chase_gate_input.max_continuation_sec = 5.0;
       chase_gate_input.staying_area_names = cur_area_names;
       chase_gate_input.target_area_names = target_area_names;
       chase_gate_input.present_game_time = present_time;
       chase_gate_input.target_attackable = enemy_hp_state_tracker_.snapshot(subscriber_.msgGetter<rm_msgs::TrackData>(perception::Subscriber::TopicId::TRACK_DATA).message.id,ros::Time::now()).state == invincible_detection::EnemyInvincibleState::ALIVE;
+      chase_gate_input.line_of_sight_blocked = los_blocked_;
 
       //------------处理己方机器人是否在目标区域的判断--------------
       const auto& pos = subscriber_.msgGetter<rm_msgs::RobotsPositionData>(perception::Subscriber::TopicId::ROBOT_POSITION).message;
@@ -830,12 +928,93 @@ namespace condition_node
       chase_gate_input.ally_in_middle_area = ally_in_middle_area;
 
       std::vector<chase_policy::ChaseRestrictedZoneConfig> restricted_zone_configs;
-      getInput<std::vector<chase_policy::ChaseRestrictedZoneConfig>>("chase_restricted_zones", restricted_zone_configs);
-      const bool allowed = chase_policy::chaseGateAllows(chase_gate_input, restricted_zone_configs);
-      return allowed ? BT::NodeStatus::SUCCESS : BT::NodeStatus::FAILURE;
+      if (!getInput<std::vector<chase_policy::ChaseRestrictedZoneConfig>>("chase_restricted_zones", restricted_zone_configs))
+        ROS_WARN_THROTTLE(2.0, "[BT][chase] can not read chase_restricted_zones, use empty config");
+
+      chase_policy::ChaseGateDebug debug;
+      const chase_policy::ChaseJudgeResult result =
+          chase_policy::chaseGateAllows(chase_gate_input, restricted_zone_configs, &debug);
+
+      if (!setOutput<chase_policy::ChaseJudgeResult>("chase_judge_result", result))
+        ROS_WARN_THROTTLE(2.0, "[BT][chase] setOutput chase_judge_result failed, check XML binding");
+
+      const bool changed = !has_last_result_ || result != last_result_;
+      last_result_ = result;
+      has_last_result_ = true;
+
+      const double track_age = ros::Time::now().toSec() -
+          subscriber_.msgGetter<rm_msgs::TrackData>(perception::Subscriber::TopicId::TRACK_DATA).stamp.toSec();
+      const char* zone = debug.matched_zone.empty() ? "-" : debug.matched_zone.c_str();
+      const char* result_name = chaseResultToString(result);
+
+      if (changed)
+      {
+        ROS_INFO_STREAM("[BT][chase] gate result=" << result_name
+                        << " reason=" << debug.reason
+                        << " zone=" << zone);
+        ROS_INFO_STREAM("[BT][chase]   flags enabled=" << chase_gate_input.enabled
+                        << " track_age=" << track_age
+                        << "s attackable=" << chase_gate_input.target_attackable
+                        << " ally_mid=" << chase_gate_input.ally_in_middle_area
+                        << " los=" << chase_gate_input.line_of_sight_blocked);
+        ROS_INFO_STREAM("[BT][chase]   robot=(" << cur_position.x << "," << cur_position.y
+                        << ") areas=" << formatAreaSet(cur_area_names)
+                        << " target=(" << target_position.x << "," << target_position.y
+                        << ") areas=" << formatAreaSet(target_area_names));
+        ROS_INFO_STREAM("[BT][chase]   restricted_zones=" << restricted_zone_configs.size()
+                        << " matched=" << zone);
+      }
+      else
+      {
+        ROS_INFO_STREAM_THROTTLE(1.0, "[BT][chase] gate result=" << result_name
+                                 << " reason=" << debug.reason
+                                 << " zone=" << zone
+                                 << " track_age=" << track_age
+                                 << "s attackable=" << chase_gate_input.target_attackable
+                                 << " ally_mid=" << chase_gate_input.ally_in_middle_area
+                                 << " los=" << chase_gate_input.line_of_sight_blocked);
+      }
+
+      if (result == chase_policy::ChaseJudgeResult::PROHIBITED)
+      {
+        return BT::NodeStatus::FAILURE;
+      }
+      return BT::NodeStatus::SUCCESS;
     }
 
   private:
+    static const char* chaseResultToString(chase_policy::ChaseJudgeResult result)
+    {
+      switch (result)
+      {
+      case chase_policy::ChaseJudgeResult::ALLOW:
+        return "ALLOW";
+      case chase_policy::ChaseJudgeResult::RESTRICTED:
+        return "RESTRICTED";
+      default:
+        return "PROHIBITED";
+      }
+    }
+
+    static std::string formatAreaSet(const std::unordered_set<std::string>& areas)
+    {
+      std::string formatted = "[";
+      bool first = true;
+      for (const auto& area : areas)
+      {
+        if (!first)
+          formatted += ",";
+        formatted += area;
+        first = false;
+      }
+      formatted += "]";
+      return formatted;
+    }
+
+    chase_policy::ChaseJudgeResult last_result_{chase_policy::ChaseJudgeResult::PROHIBITED};
+    bool has_last_result_{false};
+    bool los_blocked_{false};
+    ros::Time los_last_query_{};
     tools::NavigationTools &navigation_tools_;
     tools::MiniMapTools &mini_map_tools_;
     perception::Subscriber &subscriber_;

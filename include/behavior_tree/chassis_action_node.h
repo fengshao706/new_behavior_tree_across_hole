@@ -12,6 +12,7 @@
 
 #include "behaviortree_cpp/action_node.h"
 #include "common/tools.h"
+#include "common/chase_policy.h"
 #include "service_processor/SearchEnablePoint.h"
 
 namespace chassis
@@ -316,7 +317,8 @@ namespace chassis
 
     static BT::PortsList providedPorts()
     {
-      return {BT::InputPort<bool>("is_need_get_bullet")};
+      return {BT::InputPort<bool>("is_need_get_bullet"),
+                  BT::InputPort<bool>("is_track_lock_gimbal")};
     }
 
     BT::NodeStatus onStart() override
@@ -335,7 +337,10 @@ namespace chassis
       cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(false);
       cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
       cmd_tools_.setZippedPitchHold(false, 0.0);
-      gimbal_tools_.yawSlowRoundStep();
+      bool track_lock = false;
+      getInput<bool>("is_track_lock_gimbal", track_lock);
+      if (!track_lock)
+        gimbal_tools_.yawSlowRoundStep();
       navigation_tools_.patrol(navigation_tools_.getPatrolPoint(target_area_name,false),2,false,true,true);
       ROS_INFO_THROTTLE(0.5,"GotoReturnBloodArea");
       return BT::NodeStatus::RUNNING;
@@ -347,7 +352,10 @@ namespace chassis
       navigation_tools_.resetPatrolState();
       cmd_tools_.getSenders()->vel_2d_command_sender_->setZero();
       cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(ros::Time::now());
-      cmd_tools_.getSenders()->gimbal_command_sender_->setZero();
+      bool track_lock = false;
+      getInput<bool>("is_track_lock_gimbal", track_lock);
+      if (!track_lock)
+        cmd_tools_.getSenders()->gimbal_command_sender_->setZero();
     }
 
   private:
@@ -538,12 +546,24 @@ namespace chassis
 
     BT::NodeStatus onStart() override
     {
+      navigation_tools_.resetChaseState();
       return BT::NodeStatus::RUNNING;
+    }
+
+    static BT::PortsList providedPorts()
+    {
+      return {BT::InputPort<chase_policy::ChaseJudgeResult>("chase_judge_result")};
     }
 
     BT::NodeStatus onRunning() override
     {
-      if (!navigation_tools_.chase()) // tf 转换或 SearchEnablePoint 服务失败：停止追击并成功退出
+      chase_policy::ChaseJudgeResult judge = chase_policy::ChaseJudgeResult::ALLOW;
+      if (!getInput<chase_policy::ChaseJudgeResult>("chase_judge_result", judge))
+      {
+        ROS_WARN_THROTTLE(2.0, "[BT][chase] ChaseEnemy can not read chase_judge_result, fallback to ALLOW");
+        judge = chase_policy::ChaseJudgeResult::ALLOW;
+      }
+      if (!navigation_tools_.chase(judge == chase_policy::ChaseJudgeResult::RESTRICTED)) // tf 转换或 SearchEnablePoint 服务失败：停止追击并成功退出
       {
         navigation_tools_.getMbfClient()->cancelGoal();
         navigation_tools_.resetLastTargetAtMap();
@@ -556,6 +576,7 @@ namespace chassis
     {
       navigation_tools_.getMbfClient()->cancelGoal();
       navigation_tools_.resetLastTargetAtMap();
+      navigation_tools_.resetChaseState();
     }
 
   private:
@@ -672,7 +693,7 @@ namespace chassis
 
     static BT::PortsList providedPorts()
     {
-      return {  };
+      return { BT::InputPort<bool>("is_track_lock_gimbal") };
     }
 
     BT::NodeStatus onStart() override
@@ -683,7 +704,6 @@ namespace chassis
 
     BT::NodeStatus onRunning() override
     {
-      ROS_INFO_THROTTLE(0.5,"PatrolTestArea");
       if (navigation_tools_.stepHoleCrossing())
       {
         return BT::NodeStatus::RUNNING;
@@ -691,7 +711,10 @@ namespace chassis
       cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(false);
       cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
       cmd_tools_.setZippedPitchHold(false, 0.0);
-      gimbal_tools_.yawSlowRoundStep();
+      bool track_lock = false;
+      getInput<bool>("is_track_lock_gimbal", track_lock);
+      if (!track_lock)
+        gimbal_tools_.yawSlowRoundStep();
       navigation_tools_.patrol(navigation_tools_.getPatrolPoint(target_area_name,true),5.0,false,true,true);
       return BT::NodeStatus::RUNNING;
     }
@@ -703,7 +726,10 @@ namespace chassis
       navigation_tools_.resetPatrolState();
       cmd_tools_.getSenders()->vel_2d_command_sender_->setZero();
       cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(ros::Time::now());
-      cmd_tools_.getSenders()->gimbal_command_sender_->setZero();
+      bool track_lock = false;
+      getInput<bool>("is_track_lock_gimbal", track_lock);
+      if (!track_lock)
+        cmd_tools_.getSenders()->gimbal_command_sender_->setZero();
     }
 
   private:

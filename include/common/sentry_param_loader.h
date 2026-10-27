@@ -442,6 +442,9 @@ public:
     blackboard_->set<bool>("is_need_get_bullet",false);
     blackboard_->set<types::EnemyInvincibleTable>("enemy_invincible_table", types::EnemyInvincibleTable{});
     blackboard_->set<bool>("is_across_hole",false);
+    blackboard_->set<bool>("is_track_lock_gimbal",false);
+    blackboard_->set<bool>("is_mission_lock_gimbal",false);
+    blackboard_->set<chase_policy::ChaseJudgeResult>("chase_judge_result",chase_policy::ChaseJudgeResult::PROHIBITED);
   }
 
   void posture_param_load()

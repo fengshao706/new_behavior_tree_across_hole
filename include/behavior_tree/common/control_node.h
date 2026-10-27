@@ -71,6 +71,35 @@ public:
   }
 };
 
+class ReactiveParallel : public BT::ControlNode
+{
+public:
+  ReactiveParallel(const std::string& name, const BT::NodeConfig& config) : ControlNode(name, config)
+  {
+  }
+
+  static BT::PortsList providedPorts()
+  {
+    return {};
+  }
+
+  BT::NodeStatus tick() override
+  {
+    setStatus(BT::NodeStatus::RUNNING);
+
+    for (size_t i = 0; i < children_nodes_.size(); ++i)
+    {
+      const BT::NodeStatus child_status = children_nodes_[i]->executeTick();
+      if (child_status == BT::NodeStatus::SUCCESS || child_status == BT::NodeStatus::FAILURE)
+      {
+        haltChild(i); // 终态子节点复位到 IDLE，下拍重新 onStart
+      }
+    }
+
+    return BT::NodeStatus::RUNNING;
+  }
+};
+
 class RunForSeconds : public BT::DecoratorNode
 {
 public:

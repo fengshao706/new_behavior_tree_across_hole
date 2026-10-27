@@ -586,6 +586,13 @@ namespace register_node
         return std::make_unique<ReactiveIfThenElse>(name, config);
       });
 
+    factory.registerBuilder<ReactiveParallel>(
+      "ReactiveParallel",
+      [](const std::string& name, const BT::NodeConfig& config)
+      {
+        return std::make_unique<ReactiveParallel>(name, config);
+      });
+
     factory.registerBuilder<RunForSeconds>(
       "RunForSeconds",
       [](const std::string& name, const BT::NodeConfig& config)

@@ -7,6 +7,14 @@
 
 namespace chase_policy
 {
+  enum ChaseJudgeResult
+  {
+    ALLOW,
+    RESTRICTED,
+    PROHIBITED
+  };
+
+
   struct ChaseRestrictedZoneConfig
   {
     std::string name;
@@ -18,11 +26,6 @@ namespace chase_policy
   struct ChaseGateInput
   {
     bool enabled{false}; // 追击总开关（配置项 enable_chase）
-    bool track_enemy{false}; // 云台是否正处于锁敌跟踪模式（GimbalMode::TrackEnemy）
-    bool current_mode_is_chase{false}; // 底盘当前是否已是追击模式（last_chassis_mode_ == Chase）
-    bool goal_active{false}; // 底层导航 move_base_flex 是否还有 ACTIVE / PENDING 的目标
-    double last_track_time{0.0}; // 上一帧跟踪的时间
-    double max_continuation_sec{0.0}; // 失跟踪后允许继续追击的时间窗（配置项 chasing_max_for_time，默认 10s）
 
     std::unordered_set<std::string> target_area_names;
     std::unordered_set<std::string> staying_area_names;
@@ -31,6 +34,13 @@ namespace chase_policy
     bool ally_in_middle_area{false}; // 我方有机器人占领了中央增益点
     // 需 HP>0 且位置落在同一区域）——追击需友军同区呼应
     bool target_attackable{false}; // 目标当前可攻击（在 target_fresh 基础上叠加场地硬禁/生命状态判定）
+    bool line_of_sight_blocked{false}; // 目标->机器人直线是否被障碍挡住
+  };
+
+  struct ChaseGateDebug
+  {
+    const char* reason{""};
+    std::string matched_zone;
   };
 
   /**@brief 根据传入的状态结构体，判断是否可以追击
@@ -38,7 +48,9 @@ namespace chase_policy
    *@param restricted_zone_configs 限制追击区域配置
    *@return true为追，false为不追
    * **/
-  [[nodiscard]] inline bool chaseGateAllows(const ChaseGateInput& chase_gate_input ,const std::vector<ChaseRestrictedZoneConfig> &restricted_zone_configs)
+  [[nodiscard]] inline ChaseJudgeResult chaseGateAllows(const ChaseGateInput& chase_gate_input,
+                                                        const std::vector<ChaseRestrictedZoneConfig>& restricted_zone_configs,
+                                                        ChaseGateDebug* debug = nullptr)
   {
     const auto in_restriction_time_window = [](const double present_game_time, const ChaseRestrictedZoneConfig& config)
     {
@@ -46,36 +58,75 @@ namespace chase_policy
     };
 
     bool target_area_allowed{true};
+    std::string target_hit_zone;
     for (const auto& config : restricted_zone_configs)
     {
       if (config.is_target_area && chase_gate_input.target_area_names.count(config.name) != 0 &&
         in_restriction_time_window(chase_gate_input.present_game_time, config))
       {
         target_area_allowed = false;
+        target_hit_zone = config.name;
         break;
       }
     }
 
     bool staying_area_allowed{true};
+    std::string staying_hit_zone;
     for (const auto& config : restricted_zone_configs)
     {
       if (!config.is_target_area && chase_gate_input.staying_area_names.count(config.name) != 0 &&
         in_restriction_time_window(chase_gate_input.present_game_time, config))
       {
         staying_area_allowed = false;
+        staying_hit_zone = config.name;
         break;
       }
     }
 
-    if (!chase_gate_input.enabled) return false;
-    if (!chase_gate_input.track_enemy &&
-      !(chase_gate_input.current_mode_is_chase && chase_gate_input.goal_active &&
-        ros::Time::now().toSec() - chase_gate_input.last_track_time >= 0.0 &&
-        ros::Time::now().toSec() - chase_gate_input.last_track_time <= chase_gate_input.max_continuation_sec))
-      return false;
-    // return target_area_allowed && staying_area_allowed &&
-    //   chase_gate_input.target_attackable && chase_gate_input.ally_in_target_area;
-    return target_area_allowed && staying_area_allowed &&
-      chase_gate_input.target_attackable && chase_gate_input.ally_in_middle_area;
+    const auto set_debug = [debug](const char* reason, const std::string& zone)
+    {
+      if (debug)
+      {
+        debug->reason = reason;
+        debug->matched_zone = zone;
+      }
+    };
+
+    if (!chase_gate_input.enabled)
+    {
+      set_debug("disabled", "");
+      return PROHIBITED;
+    }
+
+    if (!chase_gate_input.target_attackable)
+    {
+      set_debug("target_not_attackable", "");
+      return PROHIBITED;
+    }
+    if (!chase_gate_input.ally_in_middle_area)
+    {
+      set_debug("no_ally_in_middle", "");
+      return PROHIBITED;
+    }
+
+    if (chase_gate_input.line_of_sight_blocked)
+    {
+      set_debug("los_blocked", "");
+      return PROHIBITED;
+    }
+
+    if (!staying_area_allowed)
+    {
+      set_debug("staying_area_restricted", staying_hit_zone);
+      return PROHIBITED;
+    }
+    if (!target_area_allowed)
+    {
+      set_debug("target_area_restricted", target_hit_zone);
+      return RESTRICTED;
+    }
+
+    set_debug("allow", "");
+    return ALLOW;
   }
 } // namespace chase_policy

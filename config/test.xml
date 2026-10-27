@@ -42,29 +42,37 @@
   </BehaviorTree>
 
   <BehaviorTree ID="auto">
+    <ReactiveSequence>
+      <ReviveIfDead self_is_weak="{self_is_weak}"
+                    self_weak_until="{self_weak_until}"
+                    need_supply="{need_supply}"
+                    has_revived="{has_revived}"
+                    confirm_respawn="{confirm_respawn}"/>
+      <RelieveWeakState need_supply="{need_supply}"
+                        need_supply_output="{need_supply}"
+                        robot_color="{robot_color}"/>
+      <ReactiveParallel>
+        <SubTree ID="gimbal_behavior"
+                 _autoremap="true"/>
+        <SubTree ID="chassis_behavior"
+                 _autoremap="true"/>
+      </ReactiveParallel>
+    </ReactiveSequence>
+  </BehaviorTree>
+
+  <BehaviorTree ID="chase">
+    <ReactiveIfThenElse>
+      <IsAllowChase game_total_time="{game_total_time}"
+                    chase_restricted_zones="{chase_restricted_zones}"
+                    enable_chase="{enable_chase}"
+                    chase_judge_result="{chase_judge_result}"/>
+      <ChaseEnemy chase_judge_result="{chase_judge_result}"/>
+      <AlwaysFailure/>
+    </ReactiveIfThenElse>
+  </BehaviorTree>
+
+  <BehaviorTree ID="chassis_behavior">
     <ReactiveFallback>
-      <ReactiveIfThenElse>
-        <IsNeedInverseGimbal aim_priority="{aim_priority}"/>
-        <Parallel failure_count="1"
-                  success_count="-1">
-          <InverseGimbal/>
-          <ChassisSlowGyro slow_gyro_vel_scale="1.5"
-                           slow_gyro_bias="2.0"/>
-        </Parallel>
-        <AlwaysFailure/>
-      </ReactiveIfThenElse>
-      <ReactiveIfThenElse>
-        <IsTargetEffective/>
-        <ForceSuccess>
-          <Parallel failure_count="1"
-                    success_count="-1">
-            <ChassisSlowGyro slow_gyro_vel_scale="1.5"
-                             slow_gyro_bias="2.0"/>
-            <TrackEnemy target_type="armor"/>
-          </Parallel>
-        </ForceSuccess>
-        <AlwaysFailure/>
-      </ReactiveIfThenElse>
       <ReactiveIfThenElse>
         <Inverter>
           <IsGameInBattle/>
@@ -88,77 +96,71 @@
       </ReactiveIfThenElse>
       <ReactiveIfThenElse>
         <IsSentryHpUrgent trigger_blood_return_hp="60"/>
-        <GotoReturnBloodArea is_need_get_bullet="{is_need_get_bullet}"/>
+        <GotoReturnBloodArea is_need_get_bullet="{is_need_get_bullet}"
+                             is_track_lock_gimbal="{is_track_lock_gimbal}"/>
         <AlwaysFailure/>
       </ReactiveIfThenElse>
       <ReactiveIfThenElse>
-        <IsTargetEffective/>
+        <IsTargetEffective is_track_lock_gimbal="{is_track_lock_gimbal}"
+                           enemy_invincible_table="{enemy_invincible_table}"
+                           is_mission_lock_gimbal="{is_mission_lock_gimbal}"/>
         <SubTree ID="chase"
                  _autoremap="true"/>
-        <PatrolTestArea/>
+        <AlwaysFailure/>
       </ReactiveIfThenElse>
+      <PatrolTestArea is_track_lock_gimbal="{is_track_lock_gimbal}"/>
     </ReactiveFallback>
   </BehaviorTree>
 
-  <BehaviorTree ID="chase">
-    <ReactiveIfThenElse>
-      <IsAllowChase gimbal_mode="{gimbal_mode}"
-                    chassis_mode="{chassis_mode}"
-                    game_total_time="{game_total_time}"
-                    chase_restricted_zones="{chase_restricted_zones}"
-                    enable_chase="{enable_chase}"/>
-      <ChaseEnemy/>
-      <AlwaysFailure/>
-    </ReactiveIfThenElse>
-  </BehaviorTree>
-
   <BehaviorTree ID="gimbal_behavior">
-    <Parallel failure_count="1"
-              success_count="-1">
-      <UpdateAimPriority chassis_mode="{chassis_mode}"
-                         robot_color="{robot_color}"
-                         aim_priority="{aim_priority}"
-                         enemy_invincible_table="{enemy_invincible_table}"/>
-      <ReactiveIfThenElse>
-        <Script code="is_need_aim_outpost==true"/>
+    <ReactiveSequence>
+      <Script code="is_track_lock_gimbal := false"/>
+      <ReactiveFallback>
         <ReactiveIfThenElse>
-          <IsTargetEffective/>
-          <TrackEnemy target_type=""/>
-          <PreAimingOutpost robot_color="{robot_color}"
-                            aim_per_point_sec="{aim_per_point_sec}"
-                            blue_outpost_poses="{blue_outpost_poses}"
-                            red_outpost_poses="{red_outpost_poses}"/>
+          <ScriptCondition code="is_need_aim_outpost==true"/>
+          <ReactiveIfThenElse>
+            <IsTargetEffective is_track_lock_gimbal="{is_track_lock_gimbal}"
+                               enemy_invincible_table="{enemy_invincible_table}"
+                               is_mission_lock_gimbal="{is_mission_lock_gimbal}"/>
+            <TrackEnemy target_type="armor"/>
+            <PreAimingOutpost robot_color="{robot_color}"
+                              aim_per_point_sec="{aim_per_point_sec}"
+                              blue_outpost_poses="{blue_outpost_poses}"
+                              red_outpost_poses="{red_outpost_poses}"/>
+          </ReactiveIfThenElse>
+          <AlwaysFailure/>
         </ReactiveIfThenElse>
         <ReactiveIfThenElse>
-          <Script code="is_need_aim_base==true"/>
+          <ScriptCondition code="is_need_aim_base==true"/>
           <ReactiveIfThenElse>
-            <IsTargetEffective/>
-            <TrackEnemy target_type=""/>
+            <IsTargetEffective is_track_lock_gimbal="{is_track_lock_gimbal}"
+                               enemy_invincible_table="{enemy_invincible_table}"
+                               is_mission_lock_gimbal="{is_mission_lock_gimbal}"/>
+            <TrackEnemy target_type="armor"/>
             <PreAimingBase robot_color="{robot_color}"
                            aim_per_point_sec="{aim_per_point_sec}"
                            blue_base_poses="{blue_base_poses}"
                            red_base_poses="{red_base_poses}"/>
           </ReactiveIfThenElse>
-          <ReactiveIfThenElse>
-            <IsNeedInverseGimbal aim_priority="{aim_priority}"/>
-            <RunForSeconds seconds="1.0">
-              <InverseGimbal/>
-            </RunForSeconds>
-            <ReactiveIfThenElse>
-              <IsTargetEffective/>
-              <TrackEnemy target_type=""/>
-              <YawSlowRound yaw_vel="2.0"
-                            scan_range_circles="3"
-                            pitch_inside_vel="2.0"
-                            pitch_outside_vel="3.0"
-                            pitch_min="-0.55"
-                            pitch_max="0.55"
-                            breach_thresholds="0.1"/>
-            </ReactiveIfThenElse>
-          </ReactiveIfThenElse>
+          <AlwaysFailure/>
         </ReactiveIfThenElse>
-      </ReactiveIfThenElse>
-    </Parallel>
+        <ReactiveIfThenElse>
+          <IsNeedInverseGimbal aim_priority="{aim_priority}"
+                               enemy_invincible_table="{enemy_invincible_table}"
+                               is_track_lock_gimbal="{is_track_lock_gimbal}"
+                               is_mission_lock_gimbal="{is_mission_lock_gimbal}"/>
+          <InverseGimbal/>
+          <AlwaysFailure/>
+        </ReactiveIfThenElse>
+        <ReactiveIfThenElse>
+          <IsTargetEffective is_track_lock_gimbal="{is_track_lock_gimbal}"
+                             enemy_invincible_table="{enemy_invincible_table}"
+                             is_mission_lock_gimbal="{is_mission_lock_gimbal}"/>
+          <TrackEnemy target_type="armor"/>
+          <AlwaysFailure/>
+        </ReactiveIfThenElse>
+      </ReactiveFallback>
+    </ReactiveSequence>
   </BehaviorTree>
 
   <BehaviorTree ID="mainTree">
@@ -224,7 +226,9 @@
 
   <BehaviorTree ID="shooter_behavior">
     <ReactiveIfThenElse>
-      <IsTargetEffective/>
+      <IsTargetEffective is_track_lock_gimbal="{is_track_lock_gimbal}"
+                         enemy_invincible_table="{enemy_invincible_table}"
+                         is_mission_lock_gimbal="{is_mission_lock_gimbal}"/>
       <ShooterPush/>
       <ShooterReady/>
     </ReactiveIfThenElse>
@@ -306,7 +310,11 @@
                   type="double"/>
     </Action>
     <Action ID="ChaseEnemy"
-            editable="true"/>
+            editable="true">
+      <input_port name="chase_judge_result"
+                  default="{chase_judge_result}"
+                  type="chase_policy::ChaseJudgeResult"/>
+    </Action>
     <Action ID="ChassisSlowGyro"
             editable="true">
       <input_port name="slow_gyro_vel_scale"
@@ -351,6 +359,9 @@
       <input_port name="is_need_get_bullet"
                   default="{is_need_get_bullet}"
                   type="bool"/>
+      <input_port name="is_track_lock_gimbal"
+                  default="{is_track_lock_gimbal}"
+                  type="bool"/>
     </Action>
     <Action ID="GotoTrapezoidArea"
             editable="true">
@@ -362,12 +373,6 @@
             editable="true"/>
     <Condition ID="IsAllowChase"
                editable="true">
-      <input_port name="gimbal_mode"
-                  default="{gimbal_mode}"
-                  type="int"/>
-      <input_port name="chassis_mode"
-                  default="{chassis_mode}"
-                  type="int"/>
       <input_port name="game_total_time"
                   default="{game_total_time}"
                   type="double"/>
@@ -377,6 +382,9 @@
       <input_port name="enable_chase"
                   default="{enable_chase}"
                   type="bool"/>
+      <output_port name="chase_judge_result"
+                   default="{chase_judge_result}"
+                   type="chase_policy::ChaseJudgeResult"/>
     </Condition>
     <Condition ID="IsGameInBattle"
                editable="true"/>
@@ -387,6 +395,15 @@
       <input_port name="aim_priority"
                   default="{aim_priority}"
                   type="std::vector&lt;uint8_t&gt;"/>
+      <input_port name="enemy_invincible_table"
+                  default="{enemy_invincible_table}"
+                  type="types::EnemyInvincibleTable"/>
+      <output_port name="is_track_lock_gimbal"
+                   default="{is_track_lock_gimbal}"
+                   type="bool"/>
+      <input_port name="is_mission_lock_gimbal"
+                  default="{is_mission_lock_gimbal}"
+                  type="bool"/>
     </Condition>
     <Condition ID="IsOutpostAlive"
                editable="true"/>
@@ -405,7 +422,17 @@
                   type="int"/>
     </Condition>
     <Condition ID="IsTargetEffective"
-               editable="true"/>
+               editable="true">
+      <output_port name="is_track_lock_gimbal"
+                   default="{is_track_lock_gimbal}"
+                   type="bool"/>
+      <input_port name="enemy_invincible_table"
+                  default="{enemy_invincible_table}"
+                  type="types::EnemyInvincibleTable"/>
+      <input_port name="is_mission_lock_gimbal"
+                  default="{is_mission_lock_gimbal}"
+                  type="bool"/>
+    </Condition>
     <Condition ID="IsTimeRangeCondition"
                editable="true">
       <input_port name="min_time"
@@ -440,7 +467,11 @@
                   type="std::string"/>
     </Action>
     <Action ID="PatrolTestArea"
-            editable="true"/>
+            editable="true">
+      <input_port name="is_track_lock_gimbal"
+                  default="{is_track_lock_gimbal}"
+                  type="bool"/>
+    </Action>
     <Action ID="PreAimingBase"
             editable="true">
       <input_port name="robot_color"
@@ -473,8 +504,40 @@
     </Action>
     <Control ID="ReactiveIfThenElse"
              editable="true"/>
+    <Control ID="ReactiveParallel"
+             editable="true"/>
+    <Action ID="RelieveWeakState"
+            editable="true">
+      <input_port name="need_supply"
+                  default="{need_supply}"
+                  type="bool"/>
+      <output_port name="need_supply_output"
+                   default="{need_supply}"
+                   type="bool"/>
+      <input_port name="robot_color"
+                  default="{robot_color}"
+                  type="std::string"/>
+    </Action>
     <Action ID="RemoteControlTurnOff"
             editable="true"/>
+    <Action ID="ReviveIfDead"
+            editable="true">
+      <output_port name="self_is_weak"
+                   default="{self_is_weak}"
+                   type="bool"/>
+      <output_port name="self_weak_until"
+                   default="{self_weak_until}"
+                   type="ros::Time"/>
+      <output_port name="need_supply"
+                   default="{need_supply}"
+                   type="bool"/>
+      <output_port name="has_revived"
+                   default="{has_revived}"
+                   type="bool"/>
+      <output_port name="confirm_respawn"
+                   default="{confirm_respawn}"
+                   type="bool"/>
+    </Action>
     <Decorator ID="RunForSeconds"
                editable="true">
       <input_port name="seconds"

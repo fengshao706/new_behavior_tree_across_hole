@@ -282,13 +282,29 @@ namespace tools
 
     /**@brief 用于获取Track所标记的目标在地图上面的位置，并给mbf发送该位置坐标用于追击敌人
      * **/
-    bool chase();
+    bool chase(bool restricted = false);
+
+    /**@brief 退出/进入追击时清理追击点缓存，并让 patrol 状态回到 IDLE
+     * **/
+    void resetChaseState();
 
     /**@brief 在目标点周围圆环上找一个"目标->该点"不穿障碍的追击点
      *@return 可用的追击点(map 系)；找不到时回退为目标点本身
      * 另外会写 res_：res_.move_point 同返回值，res_.is_block_on_line 表示"目标->机器人"直线是否受阻
      * **/
     geometry_msgs::Point getChasePoint(const geometry_msgs::Point& target_point, const geometry_msgs::Point& robot_point);
+
+    /**@brief RESTRICTED 追击：求机器人->目标线段与机器人所在区域的第一个出界交点，并向机器人方向内缩 margin
+     *@param target_point 目标点(map)
+     *@param robot_point  机器人当前位置(map)
+     *@param out_point    true 时有效；机器人不在任何区域时等于 robot_point
+     *@param margin       内缩余量(m)，默认 0.2
+     *@return true=已给出限制点；false=目标仍在机器人所在区域内或输入退化
+     * **/
+    [[nodiscard]] bool getRestrictedChasePoint(const geometry_msgs::Point& target_point,
+                                               const geometry_msgs::Point& robot_point,
+                                               geometry_msgs::Point& out_point,
+                                               double margin = 0.2);
 
     /**@brief 调 dx_map_server 判断 map 系线段是否穿过障碍(任一端点界外按障碍处理)
      * **/
@@ -391,6 +407,11 @@ namespace tools
     std::unordered_map<std::string, std::vector<geometry_msgs::PointStamped>> pos_detection_polygons;
     [[nodiscard]] static bool segmentsCross(const geometry_msgs::Point& a1, const geometry_msgs::Point& a2,
                                             const geometry_msgs::Point& b1, const geometry_msgs::Point& b2);
+    [[nodiscard]] static bool segmentIntersectionParam(const geometry_msgs::Point& robot,
+                                                       const geometry_msgs::Point& target,
+                                                       const geometry_msgs::Point& a,
+                                                       const geometry_msgs::Point& b,
+                                                       double& t_out);
 
     std::unordered_map<std::string, std::pair<geometry_msgs::Point, geometry_msgs::Point>> hole_half_points_;
     std::unordered_map<std::string, std::pair<geometry_msgs::Point, geometry_msgs::Point>> hole_door_lines_;
@@ -401,6 +422,11 @@ namespace tools
     double road_area_align_timeout_{5.0};
     geometry_msgs::PointStamped track_point_;
     geometry_msgs::PointStamped last_target_at_map_;
+    bool last_restricted_{false};
+    geometry_msgs::Point last_chase_goal_{};
+    bool has_chase_goal_{false};
+    static constexpr double kChaseRechaseDistance{0.5};
+    static constexpr double kChaseResidenceSec{1e9};
     ros::ServiceClient segment_crosses_obstacle_client_;
     service_processor::SearchEnablePoint::Response res_;
     PlannerTools& planner_tools_;

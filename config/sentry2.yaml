@@ -179,28 +179,13 @@ rm_behavior_tree:
       gyro_speed: 6.0
       gyro_during_patrol_enable: true
     chase_restricted_zones:
-      - name: "enemy_leisure_area"
-        is_target_area: true
-        begin_time: 0
-        end_time: 420
-      - name: "enemy_supply_area"
-        is_target_area: true
-        begin_time: 0
-        end_time: 420
-      - name: "middle_area"
+      - name: "red_supply_area"
         is_target_area: true
         begin_time: 0
         end_time: 300
-      - name: "enemy_attack_mid_robot_area"
+
+      - name: "blue_supply_area"
         is_target_area: true
-        begin_time: 0
-        end_time: 300
-      - name: "enemy_protect_mid_robot_area"
-        is_target_area: false
-        begin_time: 0
-        end_time: 300
-      - name: "own_protect_mid_robot_area"
-        is_target_area: false
         begin_time: 0
         end_time: 300
     enable_chase: true

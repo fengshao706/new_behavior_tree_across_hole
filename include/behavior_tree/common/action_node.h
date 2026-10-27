@@ -439,11 +439,10 @@ public:
     getInput<bool>("need_supply",need_supply);
     getInput<std::string>("robot_color",robot_color);
 
-    std::string target_area_name = robot_color + "_supply_area";
+    target_area_name_ = robot_color + "_supply_area";
 
     if (need_supply == true)
     {
-      navigation_tools_.patrol(navigation_tools_.getPatrolPoint(target_area_name,true),5.0,false,false,true);
       return BT::NodeStatus::RUNNING;
     }else
     {
@@ -453,22 +452,29 @@ public:
 
   BT::NodeStatus onRunning() override
   {
+    if (navigation_tools_.stepHoleCrossing())
+    {
+      return BT::NodeStatus::RUNNING;
+    }
+
     if (subscriber_.msgGetter<rm_msgs::GameRobotStatus>(perception::Subscriber::TopicId::GAME_ROBOT_STATUS).message.remain_hp >= subscriber_.msgGetter<rm_msgs::GameRobotStatus>(perception::Subscriber::TopicId::GAME_ROBOT_STATUS).message.max_hp)
     {
       setOutput("need_supply_output",false); //重置状态
       return BT::NodeStatus::SUCCESS;
     }else
     {
-
+      navigation_tools_.patrol(navigation_tools_.getPatrolPoint(target_area_name_,true),5.0,false,false,true);
       return BT::NodeStatus::RUNNING;
     }
   }
 
   void onHalted() override
   {
-
+    navigation_tools_.getMbfClient()->cancelGoal();
+    navigation_tools_.resetPatrolState();
   }
 private:
+  std::string target_area_name_;
   perception::Subscriber &subscriber_;
   tools::NavigationTools &navigation_tools_;
 };

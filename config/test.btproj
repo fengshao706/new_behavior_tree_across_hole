@@ -9,7 +9,9 @@
             <input_port name="road_area_align_angular_vel" default="{road_area_align_angular_vel}" type="double"/>
             <input_port name="road_area_align_timeout" default="{road_area_align_timeout}" type="double"/>
         </Action>
-        <Action ID="ChaseEnemy" editable="true"/>
+        <Action ID="ChaseEnemy" editable="true">
+            <input_port name="chase_judge_result" default="{chase_judge_result}" type="chase_policy::ChaseJudgeResult"/>
+        </Action>
         <Action ID="ChassisSlowGyro" editable="true">
             <input_port name="slow_gyro_vel_scale" type="double"/>
             <input_port name="slow_gyro_bias" type="double"/>
@@ -30,17 +32,17 @@
         </Action>
         <Action ID="GotoReturnBloodArea" editable="true">
             <input_port name="is_need_get_bullet" default="{is_need_get_bullet}" type="bool"/>
+            <input_port name="is_track_lock_gimbal" default="{is_track_lock_gimbal}" type="bool"/>
         </Action>
         <Action ID="GotoTrapezoidArea" editable="true">
             <input_port name="robot_color" default="{robot_color}" type="std::string"/>
         </Action>
         <Action ID="InverseGimbal" editable="true"/>
         <Condition ID="IsAllowChase" editable="true">
-            <input_port name="gimbal_mode" default="{gimbal_mode}" type="int"/>
-            <input_port name="chassis_mode" default="{chassis_mode}" type="int"/>
             <input_port name="game_total_time" default="{game_total_time}" type="double"/>
             <input_port name="chase_restricted_zones" default="{chase_restricted_zones}" type="std::vector&lt;chase_policy::ChaseRestrictedZoneConfig&gt;"/>
             <input_port name="enable_chase" default="{enable_chase}" type="bool"/>
+            <output_port name="chase_judge_result" default="{chase_judge_result}" type="chase_policy::ChaseJudgeResult"/>
         </Condition>
         <Condition ID="IsBulletsRemain" editable="true">
             <output_port name="is_need_get_bullet" default="{is_need_get_bullet}" type="bool"/>
@@ -52,6 +54,9 @@
         <Condition ID="IsHeroInTrapezoid" editable="true"/>
         <Condition ID="IsNeedInverseGimbal" editable="true">
             <input_port name="aim_priority" default="{aim_priority}" type="std::vector&lt;uint8_t&gt;"/>
+            <input_port name="enemy_invincible_table" default="{enemy_invincible_table}" type="types::EnemyInvincibleTable"/>
+            <output_port name="is_track_lock_gimbal" default="{is_track_lock_gimbal}" type="bool"/>
+            <input_port name="is_mission_lock_gimbal" default="{is_mission_lock_gimbal}" type="bool"/>
         </Condition>
         <Condition ID="IsOutpostAlive" editable="true"/>
         <Condition ID="IsOwnFortressBeenCap" editable="true">
@@ -71,7 +76,11 @@
         <Condition ID="IsSentryHpUrgent" editable="true">
             <input_port name="trigger_blood_return_hp" type="int"/>
         </Condition>
-        <Condition ID="IsTargetEffective" editable="true"/>
+        <Condition ID="IsTargetEffective" editable="true">
+            <output_port name="is_track_lock_gimbal" default="{is_track_lock_gimbal}" type="bool"/>
+            <input_port name="enemy_invincible_table" default="{enemy_invincible_table}" type="types::EnemyInvincibleTable"/>
+            <input_port name="is_mission_lock_gimbal" default="{is_mission_lock_gimbal}" type="bool"/>
+        </Condition>
         <Condition ID="IsTimeRangeCondition" editable="true">
             <input_port name="min_time" type="double"/>
             <input_port name="max_time" type="double"/>
@@ -89,7 +98,9 @@
         <Action ID="PatrolSentryPatrolArea" editable="true">
             <input_port name="robot_color" default="{robot_color}" type="std::string"/>
         </Action>
-        <Action ID="PatrolTestArea" editable="true"/>
+        <Action ID="PatrolTestArea" editable="true">
+            <input_port name="is_track_lock_gimbal" default="{is_track_lock_gimbal}" type="bool"/>
+        </Action>
         <Action ID="PreAimingBase" editable="true">
             <input_port name="robot_color" default="{robot_color}" type="std::string"/>
             <input_port name="aim_per_point_sec" default="{aim_per_point_sec}" type="double"/>
@@ -103,6 +114,7 @@
             <input_port name="red_outpost_poses" default="{red_outpost_poses}" type="std::vector&lt;geometry_msgs::PointStamped&gt;"/>
         </Action>
         <Control ID="ReactiveIfThenElse" editable="true"/>
+        <Control ID="ReactiveParallel" editable="true"/>
         <Action ID="RelieveWeakState" editable="true">
             <input_port name="need_supply" default="{need_supply}" type="bool"/>
             <output_port name="need_supply_output" default="{need_supply}" type="bool"/>

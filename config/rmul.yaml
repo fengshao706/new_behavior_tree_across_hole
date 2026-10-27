@@ -1,0 +1,364 @@
+rm_behavior_tree:
+  robot_type: "sentry"
+  init_gyro_state: false
+  minimap2map: [ 21.782, 7.478, 3.1415926 ] #----  已更改
+  enable_conduct_patrol: true
+  robot_color: "blue"
+
+  pose_sanity:
+    enable: true
+    map_frame: "map"
+    base_frame: "base_link"
+    # Effective valid map bounds in map frame. This is checked before BT area
+    # detection, so obviously corrupt localization such as x=-765 is rejected.
+    # Format: [min_x, max_x, min_y, max_y, min_z, max_z].
+    map_bounds: [ -100.0, 100.0, -100.0, 100.0, -10.0, 10.0 ]
+    bounds_margin: 0.5
+    max_jump_distance: 0.0
+    trigger_relocate: true
+
+  planner:
+    move_gyro_vel: 8.0
+    limit_vel: 0.8
+    default_limit_vel: 6.0
+    attack_remain_time: 10.0 #--------
+    slope_side_window: 0.6
+    default_side_window: 0.3
+    neutral_cost: 40  #------------
+    lethal_cost: 253  #-------------
+    road_area_align_yaw: 0.0
+    road_area_align_yaw_tolerance: 0.18
+    road_area_align_angular_vel: 2.5
+    road_area_align_timeout: 5.0   # 起伏路段区对齐超时，超时未对准则放弃返回 FAILURE
+    virtual_wall_service_name: "/virtual_wall"
+
+  auto:
+    #hero(5),engineer(3->0),standard3(2<->4),standard4,standard5,outpost(5),sentry(0->3),base
+    # `[hero, engineer, standard3, standard4, standard5, outpost, sentry, base]`。
+    default_aim_priority: [ 5, 3, 2, 2, 2, 5, 1, 0 ] #--------
+    #    default_aim_priority: [ 0, 0, 0, 0, 0, 0, 0, 0 ]
+    attack_engineer_enable: true
+    attack_engineer_time_interval: [ 0.0, 420.0 ]
+    attack_outpost_enable: false
+    attack_outpost_time_interval: [ 50.0, 90.0 ]
+    game_total_time: 300.0
+    base_open_time_threshold: 15.0  #<30 HpReturnArea to CenterSentryPatrolArea
+    base_open_time_threshold_before_4min: 40.0
+    base_open_time_threshold_after_4min: 15.0
+    enemy_urgent_hp: 50
+    lost_track_tolerant_sec: 0.18
+    chasing_max_for_time: 5.0
+    avoid_drone_time: 30.0
+    stop_gyro_delay_time: 1.0
+    area_under_stair: [ "rolling_road_area","blue_outpost_area","red_outpost_area" ]
+    enable_delete_stair_wall: false
+    set_stair_wall_delay: 0.7
+    bake_home_high_hp_threshold: 300
+    back_home_low_hp_threshold: 50
+    k_meter: 25
+    attack_area: [ ]
+    defense_area: [ ]
+    moveing_area: [ ]
+    enable_capacitor_strategy: true
+
+    hole_line_yaw: #half_points:第一个点为红色方半场,第二个点为蓝色方半场(选目标点+算对齐角); door_line:洞口平面两点(仅用于过洞相交判定)
+      blue_hole_area:
+        half_points: [ [ 8.087, -3.220 , 0.000 ], [ 9.522, -3.220, 0.000 ] ]
+        door_line: [ [ 8.830, -3.650, 0.000 ], [ 8.830, -2.834, 0.000 ] ] #需按洞口平面实测替换
+
+    stair_and_slope:
+      blue_stair_area:
+        lines: [
+          [ 7.799, 6.363, 0.000 ,6.819, 4.995, 0.000 ]
+        ]
+        virtual_walls: [
+          [ 7.799, 6.363, 0.000 ,6.819, 4.995, 0.000, 1 ],
+          [ 6.911, 4.987,0.0,7.872, 6.339,0.0,2 ]
+        ]
+      blue_R3_area:
+        lines: [
+          [ -3.546, 2.863, 0.000,-1.439, 2.939, 0.000 ]
+        ]
+        virtual_walls: [
+        ]
+      red_stair_area:
+        lines: [
+          [ 8.201, -5.150, 0.000 ,7.437, -6.422, 0.000 ]
+        ]
+        virtual_walls: [
+          [ 8.201, -5.150, 0.000 ,7.437, -6.422, 0.000, 3 ],
+          [ 8.074, -5.095, 0.000,7.300, -6.346, 0.000,4 ]
+        ]
+      red_R3_area:
+        lines: [
+          [ 16.526, -3.013, 0.0 ,18.583, -2.978, 0.0 ]
+        ]
+        virtual_walls: [
+        ]
+
+    standby_velocity: [ 1.4, 3.0, 1.7 ] # [scale, period, bias] 小陀螺速度曲线: -scale*|sin(2*pi*t/period)|^5 + bias
+    move_gyro_speed: 6.0 # 移动中小陀螺转速，patrol(move_need_gyro=true) 时传给 planner_tools_.setGyroSpeed 的入参
+    invincible_check: [ 10.0, 0.2 ,3.0, 100 ] #normal_invincible_continue_time,invincible_check_threshold,money_invincible_continue_time,money_revive_hp
+    enable_enemy_revive_invincible_detection: true
+    own_control_area_hold_sec: 1.0
+
+  chassis_behavior:
+    test_patrol:
+      enable: false
+      patrol_area_name: "test_two_point_patrol_area"
+      planner_limit_vel: 1.2
+      gyro_speed: 6.0
+      gyro_during_patrol_enable: true
+    chase_restricted_zones:
+      - name: "red_supply_area"
+        is_target_area: true
+        begin_time: 0
+        end_time: 300
+
+      - name: "blue_supply_area"
+        is_target_area: true
+        begin_time: 0
+        end_time: 300
+
+    enable_chase: true
+    still_gyro_enable: true
+    trigger_blood_return_hp: 300
+    trigger_blood_return_hp_without_buff: 330
+    trigger_run_away_outpost_hp: 310
+    trigger_ban_chase_outpost_hp: 320
+    #    own_half_area: [ "blue_base_area","blue_outpost_area","blue_center_sentry_patrol_area","blue_small_resource_island_area" ]
+    own_half_area: [ "red_base_area","red_outpost_area","red_center_sentry_patrol_area","red_small_resource_island_area" ]
+    max_planning_period: 30.0   #已将double type去除
+    stand_at_conduct_point_sec: 10.0
+    chase_freq: 15.0
+    chase_distance: 2.0
+    chase_tolerance: 0.5
+
+  gimbal_behavior:
+    slope_zones: [ ]
+    lidar_towards_front_enable: false
+    gimbal_inverse_sec: 2.0
+    aim_per_point_sec: 0.5
+    fan_aim_sec: 8.0
+    yaw_slow_round:
+      yaw_vel: -5.0
+      scan_range_circles: 2
+      pitch_inside_vel: 4.5
+      pitch_outside_vel: 5.8
+      pitch_min: -0.40
+      pitch_max: 0.01
+      breach_thresholds: 0.1
+    blue_outpost_positions: [
+      [ 4.554, -5.053, 0.95 ],
+      [ 4.554, -5.053, 0.75 ],
+      [ 4.554, -5.053, 1.15 ],
+      [ 5.365, -4.569, 0.95 ],
+      [ 5.365, -4.569, 0.75 ],
+      [ 5.365, -4.569, 1.15 ],
+      [ 3.841, -5.562, 0.95 ],
+      [ 3.841, -5.562, 0.75 ],
+      [ 3.841, -5.562, 1.15 ]
+    ]
+    red_outpost_positions: [
+      [ 10.327, 5.035, 0.95 ],
+      [ 10.327, 5.035, 0.75 ],
+      [ 10.327, 5.035, 1.15 ],
+      [ 9.956, 4.158, 0.95 ],
+      [ 9.956, 4.158, 0.75 ],
+      [ 9.956, 4.158, 1.15 ],
+      [ 10.238, 5.916, 0.95 ],
+      [ 10.238, 5.916, 0.75 ],
+      [ 10.238, 5.916, 1.15 ]
+    ]
+    red_base_positions:
+      [
+        [ 19.713, -0.121, 0.25 ],
+        [ 19.713, -0.121, 0.35 ],
+        [ 19.713, -0.121, 0.45 ],
+        [ 19.806, -0.685, 0.25 ],
+        [ 19.806, -0.685, 0.35 ],
+        [ 19.806, -0.685, 0.45 ],
+        [ 19.644, 0.613, 0.25 ],
+        [ 19.644, 0.613, 0.35 ],
+        [ 19.644, 0.613, 0.45 ]
+      ]
+    blue_base_positions:
+      [
+        [ -4.658, -0.018, 0.25 ],
+        [ -4.658, -0.018, 0.35 ],
+        [ -4.658, -0.018, 0.45 ],
+        [ -4.658, -0.018, 0.25 ],
+        [ -4.658, -0.018, 0.35 ],
+        [ -4.658, -0.018, 0.45 ],
+        [ -4.824, 0.889, 0.25 ],
+        [ -4.824, 0.889, 0.35 ],
+        [ -4.824, 0.889, 0.45 ]
+      ]
+
+  yaw:
+    pid: { p: 1.0, i: 0.15, d: 0.0, i_max: 0.1, i_min: -0.1, antiwindup: true, publish_state: false }
+    acc: 1.0
+    gimbal_vel_coeff: [ 0.7, 0.2 ] #normal,slow
+
+  pitch:
+    acc: 1.5
+    pitch_vel_coeff: 0.5
+    min_pitch_angle: -0.56
+    max_pitch_angle: 0.1
+    zipped_pitch: 0.0 #折叠时的pitch位置
+
+  chassis:
+    topic: "/cmd_chassis"
+    accel_x:
+      - [ 50.0,99.0 ]
+    accel_y:
+      - [ 50.0,99.0 ]
+    accel_z:
+      - [ 50.0,99.0 ]
+    max_power_limit: 200.0
+    safety_power: 150.0
+    burst_power: 150 #---------
+    extra_power: 150 #--------
+    standard_power: 150.0
+    disable_cap_gyro_threshold: 0.1
+    enable_cap_gyro_threshold: 0.2
+    disable_use_cap_threshold: 0.1
+    enable_use_cap_threshold: 0.2
+    is_new_capacitor: false  #---------
+    capacitor_threshold: 0.1 #---------
+    charge_power: 0 #---------
+    buffer_threshold: 10 #-----------
+    total_burst_time: 5
+    power_gain: 0 #------------
+    follow_source_frame: base_yaw
+
+  base_pitch:
+    topic: "/controllers/base_pitch_controller/command"
+    zipped_position: -0.05
+    unzipped_position: 0.6
+
+  vel:
+    topic: "/cmd_vel"
+    power_limit_topic: "/cmd_chassis"
+    max_linear_x:
+      - [ 150.0,3.14 ]
+    max_linear_y:
+      - [ 150.0,3.14 ]
+    max_angular_z:
+      - [ 150.0,6.7 ]
+    gyro_move_reduction: 1.0
+    gyro_rotate_reduction: 1.0
+    still_gyro_vel: 5.0
+
+  gimbal:
+    topic: "/controllers/gimbal_controller/command"
+    max_yaw_vel: 4.0
+    max_pitch_vel: 1.0
+    track_timeout: 0.5
+    target_cost_function:
+      k_pos: 1.0
+      k_vel: 1.0
+      k_hp: 1.0
+      k_freq: 1.0
+      timeout: 0.05
+  switcher:
+    topic: "/controllers/shooter_controller/command"
+    auto_wheel_speed: true
+    target_acceleration_tolerance: 99.0
+    track_armor_error_tolerance: 0.12
+    track_buff_error_tolerance: 0.05
+    speed_30m_per_speed: 23.5
+    wheel_speed_30: 720.0
+    speed_oscillation: 1.0
+    max_track_target_vel: 12.0
+    heat_limit:
+      low_shoot_frequency: 20
+      high_shoot_frequency: 20
+      burst_shoot_frequency: 20
+      minimal_shoot_frequency: 10
+      safe_shoot_frequency: 10
+      heat_coeff: 20.0
+      use_local_heat: true
+      local_heat_protect_threshold: 30
+      type: "ID1_17MM"
+    barrel:
+      topic: "/controllers/barrel_controller/command"
+      joint: "barrel_joint"
+      id1_point: 0.0
+      id2_point: 0.02
+      is_double_barrel: false
+      check_switch_threshold: 0.02
+      check_launch_threshold: 0.02
+      frequency_threshold: 17.0
+      ready_duration: 0.5
+      switching_duration: 0.5
+
+    shooter_ID1:
+      topic: "/controllers/shooter_controller/command"
+      track_armor_error_tolerance: 0.12
+      track_buff_error_tolerance: 0.05
+      target_acceleration_tolerance: 99.0
+      accleration_moving_average_num: 10
+      speed_30m_per_speed: 23.5
+      wheel_speed_30: 720.0
+      speed_oscillation: 1.0
+      auto_wheel_speed: true
+      local_heat_protect_threshold: 30
+      heat_limit:
+        safe_speed_limit: 1
+        low_shoot_frequency: 20
+        high_shoot_frequency: 20
+        burst_shoot_frequency: 20
+        safe_shoot_frequency: 10
+        heat_tor: 105.0
+        heat_buffer: 22.0
+        heat_coeff: 20.0
+        use_local_heat: true
+        type: "ID1_17MM"
+    shooter_ID2:
+      topic: "/controllers/shooter_controller/command"
+      track_armor_error_tolerance: 0.12
+      track_buff_error_tolerance: 0.05
+      target_acceleration_tolerance: 99.0
+      accleration_moving_average_num: 10
+      speed_30m_per_speed: 23.5
+      wheel_speed_30: 720.0
+      speed_oscillation: 1.0
+      auto_wheel_speed: true
+      local_heat_protect_threshold: 30
+      heat_limit:
+        safe_speed_limit: 1
+        low_shoot_frequency: 20
+        high_shoot_frequency: 20
+        burst_shoot_frequency: 20
+        safe_shoot_frequency: 10
+        heat_tor: 105.0
+        heat_buffer: 22.0
+        heat_coeff: 20.0
+        use_local_heat: true
+        type: "ID2_17MM"                                         #upper_limit,lower_limit,up_down_vel,round_vel
+    auto: { pitch: [ 0.0, 0.2, 1.0, 0.8 ],  circle: 2 , breach_threshold: 0.08 }   #0.255438, 0.28, 0.01, 1.0(old)     -0.45438, 0.2, 0.05, 0.8
+    #max_small,min_
+  detection_switch:
+    fail_limit: 10
+    service_name: "/Processor/status_switch"
+  controllers_list:
+    state_controllers:
+      - controllers/joint_state_controller
+      - controllers/robot_state_controller
+    main_controllers:
+      - controllers/chassis_controller
+      - controllers/orientation_controller
+      - controllers/shooter_controller
+      - controllers/gimbal_controller
+      - controllers/base_pitch_controller
+    calibration_controllers:
+      - controllers/trigger_calibration_controller
+  # // gimbal_calibration - DISABLED: gimbal does not need calibration
+  shooter_calibration:
+    - start_controllers:
+        - controllers/trigger_calibration_controller
+      stop_controllers:
+        - controllers/shooter_controller
+      services_name:
+        - /controllers/trigger_calibration_controller/is_calibrated
