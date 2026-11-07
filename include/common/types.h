@@ -6,9 +6,17 @@
 #define NEW_BEHAVIOR_TREE_TYPES_H
 
 #include "ros/ros.h"
+#include <geometry_msgs/Point.h>
+#include <utility>
 
 namespace types
 {
+  struct HoleDoorLines
+  {
+    std::pair<geometry_msgs::Point, geometry_msgs::Point> red;
+    std::pair<geometry_msgs::Point, geometry_msgs::Point> blue;
+  };
+
   enum class ChassisMode
   {
     ChassisSlowGyro = 0,

@@ -119,6 +119,7 @@
             <input_port name="need_supply" default="{need_supply}" type="bool"/>
             <output_port name="need_supply_output" default="{need_supply}" type="bool"/>
             <input_port name="robot_color" default="{robot_color}" type="std::string"/>
+            <input_port name="is_track_lock_gimbal" default="{is_track_lock_gimbal}" type="bool"/>
         </Action>
         <Action ID="RemoteControlTurnOff" editable="true"/>
         <Action ID="ReviveIfDead" editable="true">

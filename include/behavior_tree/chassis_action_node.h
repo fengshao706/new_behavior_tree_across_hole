@@ -686,7 +686,7 @@ namespace chassis
   class PatrolTestArea : public BT::StatefulActionNode
   {
   public:
-    PatrolTestArea(const std::string & name ,const BT::NodeConfig & config  , tools::NavigationTools &navigation_tools , tools::PlannerTools &planner_tools , tools::CmdTools &cmd_tools , tools::GimbalTools &gimbal_tools) : BT::StatefulActionNode(name,config)  , navigation_tools_(navigation_tools) , planner_tools_(planner_tools) , cmd_tools_(cmd_tools) , gimbal_tools_(gimbal_tools)
+    PatrolTestArea(const std::string & name ,const BT::NodeConfig & config  , tools::NavigationTools &navigation_tools , tools::CmdTools &cmd_tools , tools::GimbalTools &gimbal_tools) : BT::StatefulActionNode(name,config)  , navigation_tools_(navigation_tools), cmd_tools_(cmd_tools) , gimbal_tools_(gimbal_tools)
     {
 
     }
@@ -721,7 +721,6 @@ namespace chassis
 
     void onHalted() override
     {
-      planner_tools_.setLimitVelAndSlideWindow(5.5, 0.2);
       navigation_tools_.getMbfClient()->cancelGoal();
       navigation_tools_.resetPatrolState();
       cmd_tools_.getSenders()->vel_2d_command_sender_->setZero();
@@ -736,7 +735,6 @@ namespace chassis
     std::string robot_color;
     std::string target_area_name;
     tools::NavigationTools &navigation_tools_;
-    tools::PlannerTools &planner_tools_;
     tools::CmdTools &cmd_tools_;
     tools::GimbalTools &gimbal_tools_;
   };

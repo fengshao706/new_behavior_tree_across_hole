@@ -433,43 +433,43 @@ namespace condition_node
 
     BT::NodeStatus tick() override
     {
-      BT::Expected<int> input_value =  getInput<int>("capture_status");
-      int is_our_robot_capture = input_value.value();
-      uint8_t fortress_point_state = subscriber_.msgGetter<rm_msgs::EventData>(perception::Subscriber::TopicId::EVENT_DATA).message.fortress_point_state;
-      if (is_our_robot_capture == 1)//被己方占领
-      {
-        if (fortress_point_state == 1)
-        {
-          return BT::NodeStatus::SUCCESS;
-        }else
-        {
-          return BT::NodeStatus::FAILURE;
-        }
-      }else if (is_our_robot_capture == 2)//被对方占领
-      {
-        if (fortress_point_state == 2)
-        {
-          return BT::NodeStatus::SUCCESS;
-        }else
-        {
-          return BT::NodeStatus::FAILURE;
-        }
-      }else if (is_our_robot_capture == 3)//被双方占领
-      {
-        if (fortress_point_state == 3)
-        {
-          return BT::NodeStatus::SUCCESS;
-        }else
-        {
-          return BT::NodeStatus::FAILURE;
-        }
-      }else
-      {
-        return BT::NodeStatus::SKIPPED;
-      }
-    }
+  //     BT::Expected<int> input_value =  getInput<int>("capture_status");
+  //     int is_our_robot_capture = input_value.value();
+  //     //uint8_t fortress_point_state = subscriber_.msgGetter<rm_msgs::EventData>(perception::Subscriber::TopicId::EVENT_DATA).message.fortress_point_state;
+  //     if (is_our_robot_capture == 1)//被己方占领
+  //     {
+  //       if (fortress_point_state == 1)
+  //       {
+  //         return BT::NodeStatus::SUCCESS;
+  //       }else
+  //       {
+  //         return BT::NodeStatus::FAILURE;
+  //       }
+  //     }else if (is_our_robot_capture == 2)//被对方占领
+  //     {
+  //       if (fortress_point_state == 2)
+  //       {
+  //         return BT::NodeStatus::SUCCESS;
+  //       }else
+  //       {
+  //         return BT::NodeStatus::FAILURE;
+  //       }
+  //     }else if (is_our_robot_capture == 3)//被双方占领
+  //     {
+  //       if (fortress_point_state == 3)
+  //       {
+  //         return BT::NodeStatus::SUCCESS;
+  //       }else
+  //       {
+  //         return BT::NodeStatus::FAILURE;
+  //       }
+  //     }else
+  //     {
+  //       return BT::NodeStatus::SKIPPED;
+  //     }
+     }
   private:
-    perception::Subscriber &subscriber_;
+     perception::Subscriber &subscriber_;
   };
 
   class IsOutpostAlive : public BT::ConditionNode

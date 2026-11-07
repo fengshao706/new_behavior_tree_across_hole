@@ -284,6 +284,19 @@ public:
     return std::make_pair(pointFromXmlRpc(cfg[0]), pointFromXmlRpc(cfg[1]));
   }
 
+  static types::HoleDoorLines holeDoorLinesFromXmlRpc(const XmlRpc::XmlRpcValue& cfg)
+  {
+    if (cfg.getType() != XmlRpc::XmlRpcValue::TypeStruct ||
+      !cfg.hasMember("red") || !cfg.hasMember("blue"))
+    {
+      throw std::runtime_error("[sentry_param_loader] door_line must have both [red] and [blue] point pairs");
+    }
+    types::HoleDoorLines lines;
+    lines.red = pointPairFromXmlRpc(cfg["red"]);
+    lines.blue = pointPairFromXmlRpc(cfg["blue"]);
+    return lines;
+  }
+
   void hole_line_param_load()
   {
     ros::NodeHandle auto_nh(bt_nh_,"auto");
@@ -298,7 +311,7 @@ public:
     }
 
     std::unordered_map<std::string, std::pair<geometry_msgs::Point, geometry_msgs::Point>> hole_lines;
-    std::unordered_map<std::string, std::pair<geometry_msgs::Point, geometry_msgs::Point>> hole_door_lines;
+    std::unordered_map<std::string, types::HoleDoorLines> hole_door_lines;
     std::unordered_map<std::string, double> hole_line_yaws;
     for (const auto& hole : hole_cfg)
     {
@@ -311,13 +324,13 @@ public:
       const std::pair<geometry_msgs::Point, geometry_msgs::Point> half_points =
         pointPairFromXmlRpc(hole.second["half_points"]);
       hole_lines.insert(std::make_pair(name, half_points));
-      hole_door_lines.insert(std::make_pair(name, pointPairFromXmlRpc(hole.second["door_line"])));
+      hole_door_lines.insert(std::make_pair(name, holeDoorLinesFromXmlRpc(hole.second["door_line"])));
       hole_line_yaws.insert(std::make_pair(name, std::atan2(half_points.second.y - half_points.first.y,
                                                             half_points.second.x - half_points.first.x)));
     }
 
     blackboard_->set<std::unordered_map<std::string, std::pair<geometry_msgs::Point, geometry_msgs::Point>>>("hole_lines",hole_lines);
-    blackboard_->set<std::unordered_map<std::string, std::pair<geometry_msgs::Point, geometry_msgs::Point>>>("hole_door_lines",hole_door_lines);
+    blackboard_->set<std::unordered_map<std::string, types::HoleDoorLines>>("hole_door_lines",hole_door_lines);
     blackboard_->set<std::unordered_map<std::string, double>>("hole_line_yaws",hole_line_yaws);
   }
 

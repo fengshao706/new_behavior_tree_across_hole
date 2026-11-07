@@ -44,6 +44,8 @@
 #include "common/patrol_retry_cooldown.h"
 #include <dx_map_server/SegmentCrossesObstacle.h>
 #include <rm_msgs/EnableYawHold.h>
+#include <control_toolbox/pid.h>
+#include <rm_msgs/SetMincoLimits.h>
 
 namespace perception
 {
@@ -357,7 +359,7 @@ namespace tools
     };
 
     static constexpr double kHoleReachTolerance{0.1};
-    static constexpr double kHoleZippedDuration{0.3};
+    static constexpr double kHoleZippedDuration{0.2};
     static constexpr double kHoleAlignSettleDuration{0.2};
 
     bool checkMbfClientState();
@@ -394,8 +396,8 @@ namespace tools
     ros::Time last_chase_time_;
     double max_planning_period_; //规划器超时时间
     double chase_freq_;
-    double chase_distance_ = 2.0;
-    double chase_tolerance_ = 0.5;
+    double chase_distance_ = 1.0;
+    double chase_tolerance_ = 0.4;
     std::vector<double> slow_gyro_velocity_{1.4, 3.0, 1.7}; //[scale, period, bias] 小陀螺曲线参数，来自黑板 standby_velocity
     double move_gyro_speed_{1.0}; //移动中小陀螺转速，来自黑板 move_gyro_speed
     CmdTools& cmd_tools_;
@@ -414,7 +416,7 @@ namespace tools
                                                        double& t_out);
 
     std::unordered_map<std::string, std::pair<geometry_msgs::Point, geometry_msgs::Point>> hole_half_points_;
-    std::unordered_map<std::string, std::pair<geometry_msgs::Point, geometry_msgs::Point>> hole_door_lines_;
+    std::unordered_map<std::string, types::HoleDoorLines> hole_door_lines_;
     std::unordered_map<std::string, double> hole_line_yaws_;
     HoleMission hole_mission_;
     double road_area_align_yaw_tolerance_{0.06};
@@ -428,9 +430,12 @@ namespace tools
     static constexpr double kChaseRechaseDistance{0.5};
     static constexpr double kChaseResidenceSec{1e9};
     ros::ServiceClient segment_crosses_obstacle_client_;
+    ros::ServiceClient set_minco_limit_client_;
     service_processor::SearchEnablePoint::Response res_;
     PlannerTools& planner_tools_;
     GimbalTools& gimbal_tools_;
+    control_toolbox::Pid chassis_align_pid_;
+    ros::Time last_align_time_;
   };
 
   class ControllerTools

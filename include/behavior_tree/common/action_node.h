@@ -420,7 +420,7 @@ class ReviveIfDead : public BT::SyncActionNode
 class RelieveWeakState : public BT::StatefulActionNode
 {
 public:
-  RelieveWeakState(const std::string& name , const BT::NodeConfig &config , perception::Subscriber &subscriber , tools::NavigationTools &navigation_tools) : StatefulActionNode(name , config) , subscriber_(subscriber) , navigation_tools_(navigation_tools)
+  RelieveWeakState(const std::string& name , const BT::NodeConfig &config , perception::Subscriber &subscriber , tools::NavigationTools &navigation_tools , tools::CmdTools &cmd_tools , tools::GimbalTools &gimbal_tools) : StatefulActionNode(name , config) , subscriber_(subscriber) , navigation_tools_(navigation_tools) ,cmd_tools_(cmd_tools) ,gimbal_tools_(gimbal_tools)
   {
 
   }
@@ -429,7 +429,9 @@ public:
   {
     return {BT::InputPort<bool>("need_supply"),
                   BT::OutputPort<bool>("need_supply_output"),
-                  BT::InputPort<std::string>("robot_color")};
+                  BT::InputPort<std::string>("robot_color"),
+                    BT::InputPort<bool>("is_track_lock_gimbal")};
+
   }
 
   BT::NodeStatus onStart() override
@@ -463,7 +465,14 @@ public:
       return BT::NodeStatus::SUCCESS;
     }else
     {
-      navigation_tools_.patrol(navigation_tools_.getPatrolPoint(target_area_name_,true),5.0,false,false,true);
+      cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(false);
+      cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
+      cmd_tools_.setZippedPitchHold(false, 0.0);
+      bool track_lock = false;
+      getInput<bool>("is_track_lock_gimbal", track_lock);
+      if (!track_lock)
+        gimbal_tools_.yawSlowRoundStep();
+      navigation_tools_.patrol(navigation_tools_.getPatrolPoint(target_area_name_,true),5.0,false,true,true);
       return BT::NodeStatus::RUNNING;
     }
   }
@@ -472,11 +481,19 @@ public:
   {
     navigation_tools_.getMbfClient()->cancelGoal();
     navigation_tools_.resetPatrolState();
+    cmd_tools_.getSenders()->vel_2d_command_sender_->setZero();
+    cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(ros::Time::now());
+    bool track_lock = false;
+    getInput<bool>("is_track_lock_gimbal", track_lock);
+    if (!track_lock)
+      cmd_tools_.getSenders()->gimbal_command_sender_->setZero();
   }
 private:
   std::string target_area_name_;
   perception::Subscriber &subscriber_;
   tools::NavigationTools &navigation_tools_;
+  tools::CmdTools &cmd_tools_;
+  tools::GimbalTools &gimbal_tools_;
 };
 
 class SetControlModes : public BT::SyncActionNode
@@ -775,14 +792,14 @@ class UpdateAimPriority : public BT::StatefulActionNode
             {
               aim_priority[detection.id-1] = 0;
             }
-            if (detection.id == static_cast<int>(types::RobotType::OUTPOST) && game_robot_hp.enemy_outpost_hp <= 0)
-            {
-              aim_priority[detection.id-1] = 0;
-            }
-            if (detection.id == static_cast<int>(types::RobotType::BASE) && game_robot_hp.enemy_base_hp <=0)
-            {
-              aim_priority[detection.id-1] = 0;
-            }
+            // if (detection.id == static_cast<int>(types::RobotType::OUTPOST) && game_robot_hp.enemy_outpost_hp <= 0)
+            // {
+            //   aim_priority[detection.id-1] = 0;
+            // }
+            // if (detection.id == static_cast<int>(types::RobotType::BASE) && game_robot_hp.enemy_base_hp <=0)
+            // {
+            //   aim_priority[detection.id-1] = 0;
+            // }
           }
 
           //----------判断目标所处的区域并动态调整优先级------------
@@ -923,7 +940,10 @@ public:
     cmd_tools_.getSenders()->shooter_command_sender_->updateGameRobotStatus(game_robot_status);
     cmd_tools_.getSenders()->shooter_command_sender_->updateRefereeStatus(
       ros::Time::now() - game_robot_status.stamp < ros::Duration(5));
-
+    cmd_tools_.getSenders()->shooter_command_sender_->updateGimbalDesError(subscriber_.msgGetter<rm_msgs::GimbalDesError>(perception::Subscriber::TopicId::GIMBAL_DES_ERROR).message);
+    cmd_tools_.getSenders()->shooter_command_sender_->updateShootBeforehandCmd(subscriber_.msgGetter<rm_msgs::ShootBeforehandCmd>(perception::Subscriber::TopicId::SHOOT_BEFORE_HAND_CMD).message);
+    cmd_tools_.getSenders()->shooter_command_sender_->updateTrackData(subscriber_.msgGetter<rm_msgs::TrackData>(perception::Subscriber::TopicId::TRACK_DATA).message);
+    cmd_tools_.getSenders()->shooter_command_sender_->checkError(ros::Time::now());
     return BT::NodeStatus::RUNNING;
   }
 

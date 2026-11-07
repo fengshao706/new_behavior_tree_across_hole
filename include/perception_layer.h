@@ -83,7 +83,8 @@ namespace perception{
       RADAR_TO_SENTRY_DATA,
       RADAR_WIRELESS_ENEMY_ROBOT_POS,
       RADAR_WIRELESS_ENEMY_ROBOT_HP,
-      ALLOW_SHOOT,
+      SHOOT_BEFORE_HAND_CMD,
+      GIMBAL_DES_ERROR,
       SHOOT_CMD_DATA,
       PLANNER_GOAL,
       ODOM_DATA,
@@ -123,7 +124,8 @@ namespace perception{
       register_subscriber<rm_msgs::RadarToSentry>(TopicId::RADAR_TO_SENTRY_DATA,"/rm_referee/radar_to_sentry");
       register_subscriber<rm_msgs::RadarWirelessEnemyRobotPos>(TopicId::RADAR_WIRELESS_ENEMY_ROBOT_POS,"/rm_referee/radar_wireless_enemy_robot_pos");
       register_subscriber<rm_msgs::RadarWirelessEnemyRobotHp>(TopicId::RADAR_WIRELESS_ENEMY_ROBOT_HP,"/rm_referee/radar_wireless_enemy_robot_hp");
-      register_subscriber<rm_msgs::ShootBeforehandCmd>(TopicId::ALLOW_SHOOT,"/controllers/gimbal_controller/bullet_solver/shoot_beforehand_cmd");
+      register_subscriber<rm_msgs::ShootBeforehandCmd>(TopicId::SHOOT_BEFORE_HAND_CMD,"/controllers/gimbal_controller/shoot_beforehand_cmd");
+      register_subscriber<rm_msgs::GimbalDesError>(TopicId::GIMBAL_DES_ERROR,"/controllers/gimbal_controller/error");
       register_subscriber<rm_msgs::ShootCmd>(TopicId::SHOOT_CMD_DATA,"/controllers/shooter_controller/command");
       register_subscriber<geometry_msgs::PoseStamped>(TopicId::PLANNER_GOAL,"/move_base_simple/goal");
       register_subscriber<nav_msgs::Odometry>(TopicId::ODOM_DATA,"/odom");

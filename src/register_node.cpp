@@ -483,9 +483,9 @@ namespace register_node
 
     factory.registerBuilder<chassis::PatrolTestArea>(
       "PatrolTestArea",
-      [&navigation_tools , &planner_tools , &cmd_tools , &gimbal_tools](const std::string& name, const BT::NodeConfig& config)
+      [&navigation_tools , &cmd_tools , &gimbal_tools](const std::string& name, const BT::NodeConfig& config)
       {
-        return std::make_unique<chassis::PatrolTestArea>(name, config,navigation_tools , planner_tools,cmd_tools , gimbal_tools);
+        return std::make_unique<chassis::PatrolTestArea>(name, config,navigation_tools,cmd_tools , gimbal_tools);
       });
 
     factory.registerBuilder<condition_node::IsPoseValid>(
@@ -518,9 +518,9 @@ namespace register_node
 
     factory.registerBuilder<RelieveWeakState>(
       "RelieveWeakState",
-      [&subscriber , &navigation_tools](const std::string& name, const BT::NodeConfig& config)
+      [&subscriber , &navigation_tools,&cmd_tools,&gimbal_tools](const std::string& name, const BT::NodeConfig& config)
       {
-        return std::make_unique<RelieveWeakState>(name, config,subscriber,navigation_tools);
+        return std::make_unique<RelieveWeakState>(name, config,subscriber,navigation_tools,cmd_tools,gimbal_tools);
       });
 
     factory.registerBuilder<condition_node::IsHeroInTrapezoid>(

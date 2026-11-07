@@ -43,6 +43,25 @@
 
   <BehaviorTree ID="auto">
     <ReactiveSequence>
+      <ReactiveIfThenElse>
+        <Inverter>
+          <IsGameInBattle/>
+        </Inverter>
+        <Parallel failure_count="1"
+                  success_count="-1">
+          <ChassisSlowGyro slow_gyro_vel_scale="1.4"
+                           slow_gyro_bias="1.7"/>
+          <SetBasePitchZipped zipped="false"/>
+          <YawSlowRound yaw_vel="-3.0"
+                        scan_range_circles="2"
+                        pitch_inside_vel="2.3"
+                        pitch_outside_vel="3.8"
+                        pitch_min="-0.5"
+                        pitch_max="0.01"
+                        breach_thresholds="0.1"/>
+        </Parallel>
+        <AlwaysSuccess/>
+      </ReactiveIfThenElse>
       <ReviveIfDead self_is_weak="{self_is_weak}"
                     self_weak_until="{self_weak_until}"
                     need_supply="{need_supply}"
@@ -50,11 +69,14 @@
                     confirm_respawn="{confirm_respawn}"/>
       <RelieveWeakState need_supply="{need_supply}"
                         need_supply_output="{need_supply}"
-                        robot_color="{robot_color}"/>
+                        robot_color="{robot_color}"
+                        is_track_lock_gimbal="{is_track_lock_gimbal}"/>
       <ReactiveParallel>
         <SubTree ID="gimbal_behavior"
                  _autoremap="true"/>
         <SubTree ID="chassis_behavior"
+                 _autoremap="true"/>
+        <SubTree ID="shooter_behavior"
                  _autoremap="true"/>
       </ReactiveParallel>
     </ReactiveSequence>
@@ -73,27 +95,6 @@
 
   <BehaviorTree ID="chassis_behavior">
     <ReactiveFallback>
-      <ReactiveIfThenElse>
-        <Inverter>
-          <IsGameInBattle/>
-        </Inverter>
-        <ForceSuccess>
-          <Parallel failure_count="1"
-                    success_count="-1">
-            <ChassisSlowGyro slow_gyro_vel_scale="1.4"
-                             slow_gyro_bias="1.7"/>
-            <SetBasePitchZipped zipped="false"/>
-            <YawSlowRound yaw_vel="-3.0"
-                          scan_range_circles="2"
-                          pitch_inside_vel="2.3"
-                          pitch_outside_vel="3.8"
-                          pitch_min="-0.50"
-                          pitch_max="0.01"
-                          breach_thresholds="0.1"/>
-          </Parallel>
-        </ForceSuccess>
-        <AlwaysFailure/>
-      </ReactiveIfThenElse>
       <ReactiveIfThenElse>
         <IsSentryHpUrgent trigger_blood_return_hp="60"/>
         <GotoReturnBloodArea is_need_get_bullet="{is_need_get_bullet}"
@@ -166,9 +167,7 @@
   <BehaviorTree ID="mainTree">
     <ReactiveSequence>
       <ReactiveFallback>
-        <ForceSuccess>
-          <IsRemoteControlTurnOn/>
-        </ForceSuccess>
+        <IsRemoteControlTurnOn/>
         <ForceFailure>
           <RemoteControlTurnOff/>
         </ForceFailure>
@@ -225,13 +224,20 @@
   </BehaviorTree>
 
   <BehaviorTree ID="shooter_behavior">
-    <ReactiveIfThenElse>
-      <IsTargetEffective is_track_lock_gimbal="{is_track_lock_gimbal}"
-                         enemy_invincible_table="{enemy_invincible_table}"
-                         is_mission_lock_gimbal="{is_mission_lock_gimbal}"/>
-      <ShooterPush/>
-      <ShooterReady/>
-    </ReactiveIfThenElse>
+    <ReactiveFallback>
+      <ReactiveIfThenElse>
+        <IsTargetEffective is_track_lock_gimbal="{is_track_lock_gimbal}"
+                           enemy_invincible_table="{enemy_invincible_table}"
+                           is_mission_lock_gimbal="{is_mission_lock_gimbal}"/>
+        <ShooterPush/>
+        <AlwaysFailure/>
+      </ReactiveIfThenElse>
+      <ReactiveIfThenElse>
+        <ScriptCondition code="is_mission_lock_gimbal==true"/>
+        <ShooterStop/>
+        <ShooterReady/>
+      </ReactiveIfThenElse>
+    </ReactiveFallback>
   </BehaviorTree>
 
   <BehaviorTree ID="timeBasedDecision">
@@ -283,10 +289,6 @@
     <Parallel failure_count="1"
               success_count="-1">
       <UpdateEnemyInvincibleState enemy_invincible_table="{enemy_invincible_table}"/>
-      <UpdateAimPriority chassis_mode="{chassis_mode}"
-                         robot_color="{robot_color}"
-                         aim_priority="{aim_priority}"
-                         enemy_invincible_table="{enemy_invincible_table}"/>
       <UpdatePowerState/>
       <UpdateHeatState/>
     </Parallel>
@@ -517,6 +519,9 @@
       <input_port name="robot_color"
                   default="{robot_color}"
                   type="std::string"/>
+      <input_port name="is_track_lock_gimbal"
+                  default="{is_track_lock_gimbal}"
+                  type="bool"/>
     </Action>
     <Action ID="RemoteControlTurnOff"
             editable="true"/>
@@ -563,6 +568,8 @@
             editable="true"/>
     <Action ID="ShooterReady"
             editable="true"/>
+    <Action ID="ShooterStop"
+            editable="true"/>
     <Action ID="StartMainControllers"
             editable="true"/>
     <Action ID="StartStateControllers"
@@ -571,21 +578,6 @@
             editable="true">
       <input_port name="target_type"
                   type="std::string"/>
-    </Action>
-    <Action ID="UpdateAimPriority"
-            editable="true">
-      <input_port name="chassis_mode"
-                  default="{chassis_mode}"
-                  type="int"/>
-      <input_port name="robot_color"
-                  default="{robot_color}"
-                  type="std::string"/>
-      <output_port name="aim_priority"
-                   default="{aim_priority}"
-                   type="std::vector&lt;uint_8&gt;"/>
-      <input_port name="enemy_invincible_table"
-                  default="{enemy_invincible_table}"
-                  type="types::EnemyInvincibleTable"/>
     </Action>
     <Action ID="UpdateEnemyInvincibleState"
             editable="true">

@@ -1,7 +1,7 @@
 rm_behavior_tree:
   robot_type: "sentry"
   init_gyro_state: false
-  minimap2map: [ 21.782, 7.478, 3.1415926 ] #----  已更改
+  minimap2map: [ 0, -4.0, 0 ] #minimap坐标系原点在map坐标系原点的位置,[x, y ,θ]
   enable_conduct_patrol: true
   robot_color: "blue"
 
@@ -61,10 +61,12 @@ rm_behavior_tree:
     moveing_area: [ ]
     enable_capacitor_strategy: true
 
-    hole_line_yaw: #half_points:第一个点为红色方半场,第二个点为蓝色方半场(选目标点+算对齐角); door_line:洞口平面两点(仅用于过洞相交判定)
+    hole_line_yaw: #half_points:第一个点为红色方半场,第二个点为蓝色方半场(选目标点+算对齐角); door_line:洞口红蓝两侧端面各两点(仅用于过洞相交判定)
       blue_hole_area:
-        half_points: [ [ 8.087, -3.220 , 0.000 ], [ 9.522, -3.220, 0.000 ] ]
-        door_line: [ [ 8.830, -3.650, 0.000 ], [ 8.830, -2.834, 0.000 ] ] #需按洞口平面实测替换
+        half_points: [ [ 7.640, -3.330 , 0.000 ], [ 9.910, -3.330, 0.000 ] ]
+        door_line:
+          red: [ [ 8.236, -2.835, 0.000 ], [ 8.236, -3.644, 0.000 ] ] #需按洞口红方端面实测替换
+          blue: [ [ 9.414, -2.858, 0.000 ], [ 9.414, -3.644, 0.000 ] ] #需按洞口蓝方端面实测替换
 
     stair_and_slope:
       blue_stair_area:

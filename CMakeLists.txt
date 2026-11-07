@@ -29,6 +29,7 @@ find_package(catkin REQUIRED
         dx_map_server
 )
 
+find_package(spdlog REQUIRED)
 
 # Generate added messages and services with any dependencies listed here
 #generate_messages(

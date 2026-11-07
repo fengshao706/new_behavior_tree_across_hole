@@ -19,6 +19,7 @@
 #include <behaviortree_cpp/loggers/bt_file_logger_v2.h>
 #include <chrono>
 #include "common/multi_hole_decision.h"
+#include "common/logger.h"
 
 #ifndef PROJECT_ROOT_DIR
 #define PROJECT_ROOT_DIR ""
