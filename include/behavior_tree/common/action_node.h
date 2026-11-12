@@ -52,23 +52,38 @@ private:
   tools::ControllerTools &controller_tools_;
 };
 
-class StartCalibrationController : public BT::SyncActionNode
+class StartCalibrationController : public BT::StatefulActionNode
 {
 public:
-  StartCalibrationController(const std::string &name , const BT::NodeConfig &config , tools::ControllerTools &controller_tools) : SyncActionNode(name, config) , controller_tools_(controller_tools)
+  StartCalibrationController(const std::string &name , const BT::NodeConfig &config , tools::ControllerTools &controller_tools) : StatefulActionNode(name, config) , controller_tools_(controller_tools)
   {
 
   }
 
-  BT::NodeStatus tick() override
+  BT::NodeStatus onStart() override
   {
-    controller_tools_.calibrate();   // 触发自动校准流：停 shooter → 起 trigger → 完成自动恢复
-    ros::Duration duration(0.5);
-    duration.sleep();
+    start_calibrate_time_ = ros::Time::now();
+    return BT::NodeStatus::RUNNING;
+  }
+
+  BT::NodeStatus onRunning() override
+  {
+    if (ros::Time::now() - start_calibrate_time_ < ros::Duration(1.0))
+    {
+      controller_tools_.calibrate();
+      return BT::NodeStatus::RUNNING;
+    }
+    controller_tools_.stopCalibrationController();
     return BT::NodeStatus::SUCCESS;
+  }
+
+  void onHalted() override
+  {
+    controller_tools_.stopCalibrationController();
   }
 private:
   tools::ControllerTools &controller_tools_;
+  ros::Time start_calibrate_time_{};
 };
 
 class StopCalibrationController : public BT::SyncActionNode
@@ -385,6 +400,7 @@ class ReviveIfDead : public BT::SyncActionNode
       }
       else if (is_dead_ == true) //首次检测到HP从0恢复
       {
+        setOutput("confirm_respawn",false);
         setOutput("has_revived",true);  // 设置一个标志表明哨兵的复活过程已经完成
         if (revival_time_.isZero())
         {
@@ -991,6 +1007,59 @@ public:
 private:
   tools::CmdTools &cmd_tools_;
   perception::Subscriber &subscriber_;
+};
+
+class PublishMessage : public BT::StatefulActionNode
+{
+public:
+  PublishMessage(const std::string &name , const BT::NodeConfig &config , perception::Publisher &publisher) : StatefulActionNode(name , config) , publisher_(publisher)
+  {
+
+  }
+
+  static BT::PortsList providedPorts()
+  {
+    return {BT::InputPort<bool>("confirm_respawn")};
+  }
+
+  BT::NodeStatus onStart() override
+  {
+    onRunning();
+    return BT::NodeStatus::RUNNING;
+  }
+
+  BT::NodeStatus onRunning() override
+  {
+    const ros::Time now = ros::Time::now();
+    if (!last_publish_time_.isZero() && (now - last_publish_time_).toSec() < kPublishPeriod)
+    {
+      return BT::NodeStatus::RUNNING;
+    }
+    last_publish_time_ = now;
+
+    bool confirm_respawn = true;
+    getInput<bool>("confirm_respawn",confirm_respawn);
+    rm_msgs::SentryCmd sentry_cmd{};
+    if (confirm_respawn == true)
+    {
+      sentry_cmd.confirm_respawn = true;
+    }else
+    {
+      sentry_cmd.confirm_respawn = false;
+    }
+    publisher_.getPublishers()->sentry_cmd_pub_.publish(sentry_cmd);
+    return BT::NodeStatus::RUNNING;
+  }
+
+  void onHalted() override
+  {
+
+  }
+
+private:
+  static constexpr double kPublishPeriod{0.1};
+  ros::Time last_publish_time_;
+  perception::Publisher &publisher_;
 };
 
 #endif //NEW_BEHAVIOR_TREE_ACTION_NODE_H

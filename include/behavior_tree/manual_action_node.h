@@ -166,25 +166,22 @@ namespace manual
 
     BT::NodeStatus onRunning() override
     {
-      ros::Time now_time = ros::Time::now();
       if (subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.s_l == rm_msgs::DbusData::UP)
       {
         cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(false);
-        if (now_time.toSec() - last_time_.toSec() > 0.00001 || continue_shoot_)
+        if (ros::Time::now() - last_time_ > ros::Duration(0.5))
         {
-          if (one_shoot_)
-            continue_shoot_ = true;
-          last_time_ = now_time;
-          one_shoot_ = true;
-          cmd_tools_.getSenders()->shooter_command_sender_->setMode(rm_msgs::ShootCmd::PUSH);
+          cmd_tools_.getSenders()->shooter_command_sender_->setShootFrequency(rm_common::HeatLimit::LOW);
         }
         else
-          cmd_tools_.getSenders()->shooter_command_sender_->setMode(rm_msgs::ShootCmd::READY);
+        {
+          cmd_tools_.getSenders()->shooter_command_sender_->setShootFrequency(rm_common::HeatLimit::MINIMAL);
+        }
+        cmd_tools_.getSenders()->shooter_command_sender_->setMode(rm_msgs::ShootCmd::PUSH);
       }
       else
       {
-        continue_shoot_ = false;
-        one_shoot_ = false;
+        last_time_ = ros::Time::now();
         if (subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.s_l == rm_msgs::DbusData::MID)
         {
           cmd_tools_.getSenders()->shooter_command_sender_->setMode(rm_msgs::ShootCmd::READY);
@@ -201,7 +198,7 @@ namespace manual
       }
 
       cmd_tools_.getSenders()->shooter_command_sender_->checkError(ros::Time::now());
-      cmd_tools_.getSenders()->shooter_command_sender_->sendCommand(now_time);
+      cmd_tools_.getSenders()->shooter_command_sender_->sendCommand(ros::Time::now());
       return BT::NodeStatus::RUNNING;
     }
 
@@ -215,8 +212,6 @@ namespace manual
     tools::CmdTools &cmd_tools_;
     perception::Subscriber &subscriber_;
     ros::Time last_time_{};
-    bool one_shoot_{false};
-    bool continue_shoot_{false};
   };
 }
 

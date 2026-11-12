@@ -458,6 +458,7 @@ public:
     blackboard_->set<bool>("is_track_lock_gimbal",false);
     blackboard_->set<bool>("is_mission_lock_gimbal",false);
     blackboard_->set<chase_policy::ChaseJudgeResult>("chase_judge_result",chase_policy::ChaseJudgeResult::PROHIBITED);
+    blackboard_->set<bool>("confirm_respawn",false);
   }
 
   void posture_param_load()

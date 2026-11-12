@@ -38,12 +38,15 @@
             <input_port name="robot_color" default="{robot_color}" type="std::string"/>
         </Action>
         <Action ID="InverseGimbal" editable="true"/>
+        <Condition ID="IsAllowAttack" editable="true"/>
         <Condition ID="IsAllowChase" editable="true">
             <input_port name="game_total_time" default="{game_total_time}" type="double"/>
             <input_port name="chase_restricted_zones" default="{chase_restricted_zones}" type="std::vector&lt;chase_policy::ChaseRestrictedZoneConfig&gt;"/>
             <input_port name="enable_chase" default="{enable_chase}" type="bool"/>
             <output_port name="chase_judge_result" default="{chase_judge_result}" type="chase_policy::ChaseJudgeResult"/>
+            <input_port name="is_mission_lock_gimbal" default="{is_mission_lock_gimbal}" type="bool"/>
         </Condition>
+        <Condition ID="IsAllowDefend" editable="true"/>
         <Condition ID="IsBulletsRemain" editable="true">
             <output_port name="is_need_get_bullet" default="{is_need_get_bullet}" type="bool"/>
         </Condition>
@@ -92,14 +95,22 @@
         <Action ID="OutputRightSwitchState" editable="true">
             <output_port name="state" default="{state}" type="std::string"/>
         </Action>
+        <Action ID="PatrolAttackArea" editable="true">
+            <input_port name="is_track_lock_gimbal" default="{is_track_lock_gimbal}" type="bool"/>
+            <input_port name="robot_color" default="{robot_color}" type="std::string"/>
+        </Action>
+        <Action ID="PatrolDefendArea" editable="true">
+            <input_port name="is_track_lock_gimbal" default="{is_track_lock_gimbal}" type="bool"/>
+            <input_port name="robot_color" default="{robot_color}" type="std::string"/>
+        </Action>
         <Action ID="PatrolEnemyOutpostArea" editable="true">
             <input_port name="robot_color" default="{robot_color}" type="std::string"/>
         </Action>
+        <Action ID="PatrolMiddleArea" editable="true">
+            <input_port name="is_track_lock_gimbal" default="{is_track_lock_gimbal}" type="bool"/>
+        </Action>
         <Action ID="PatrolSentryPatrolArea" editable="true">
             <input_port name="robot_color" default="{robot_color}" type="std::string"/>
-        </Action>
-        <Action ID="PatrolTestArea" editable="true">
-            <input_port name="is_track_lock_gimbal" default="{is_track_lock_gimbal}" type="bool"/>
         </Action>
         <Action ID="PreAimingBase" editable="true">
             <input_port name="robot_color" default="{robot_color}" type="std::string"/>
@@ -112,6 +123,9 @@
             <input_port name="aim_per_point_sec" default="{aim_per_point_sec}" type="double"/>
             <input_port name="blue_outpost_poses" default="{blue_outpost_poses}" type="std::vector&lt;geometry_msgs::PointStamped&gt;"/>
             <input_port name="red_outpost_poses" default="{red_outpost_poses}" type="std::vector&lt;geometry_msgs::PointStamped&gt;"/>
+        </Action>
+        <Action ID="PublishMessage" editable="true">
+            <input_port name="confirm_respawn" default="{confirm_respawn}" type="bool"/>
         </Action>
         <Control ID="ReactiveIfThenElse" editable="true"/>
         <Control ID="ReactiveParallel" editable="true"/>

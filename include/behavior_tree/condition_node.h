@@ -819,11 +819,19 @@ namespace condition_node
       return {BT::InputPort<double>("game_total_time"),
                   BT::InputPort<bool>("enable_chase"),
                   BT::InputPort<std::vector<chase_policy::ChaseRestrictedZoneConfig>>("chase_restricted_zones"),
-                      BT::OutputPort<chase_policy::ChaseJudgeResult>("chase_judge_result")};
+                      BT::OutputPort<chase_policy::ChaseJudgeResult>("chase_judge_result"),
+                      BT::InputPort<bool>("is_mission_lock_gimbal")};
     }
 
     BT::NodeStatus tick() override
     {
+      bool is_mission_lock_gimbal = false;
+      getInput<bool>("is_mission_lock_gimbal",is_mission_lock_gimbal);
+      if (is_mission_lock_gimbal == true)
+      {
+        return BT::NodeStatus::FAILURE;
+      }
+
       double present_time = getInput<double>("game_total_time").value() - subscriber_.msgGetter<rm_msgs::GameStatus>(perception::Subscriber::TopicId::GAME_STATUS).message.stage_remain_time;
 
       geometry_msgs::TransformStamped cur_in_map;
@@ -1127,6 +1135,83 @@ namespace condition_node
 
   private:
     tools::NavigationTools &navigation_tools_;
+    perception::Subscriber &subscriber_;
+  };
+
+  class IsAllowAttack : public BT::ConditionNode
+  {
+  public:
+    IsAllowAttack(const std::string &name , const BT::NodeConfig &config , perception::Subscriber &subscriber, tools::MiniMapTools &mini_map_tools , tools::NavigationTools &navigation_tools) : ConditionNode(name ,config) , subscriber_(subscriber), mini_map_tools_(mini_map_tools) ,navigation_tools_(navigation_tools)
+    {
+
+    }
+
+    BT::NodeStatus tick() override
+    {
+      rm_msgs::EventData event_data = subscriber_.msgGetter<rm_msgs::EventData>(perception::Subscriber::TopicId::EVENT_DATA).message;
+
+      const auto& pos = subscriber_.msgGetter<rm_msgs::RobotsPositionData>(perception::Subscriber::TopicId::ROBOT_POSITION).message;
+      const auto& hp  = subscriber_.msgGetter<rm_msgs::GameRobotHp>(perception::Subscriber::TopicId::GAME_ROBOT_HP).message;
+
+      const auto sample = [&](types::RobotType t) -> std::tuple<float, float, uint16_t> {
+        switch (t) {
+        case types::RobotType::HERO:       return { pos.hero_x,       pos.hero_y,       hp.ally_1_robot_hp };
+        case types::RobotType::STANDARD_3: return { pos.standard_3_x, pos.standard_3_y, hp.ally_3_robot_hp };
+        default: return { 0.0f, 0.0f, 0 };
+        }
+      };
+
+      bool ally_in_middle_area = false;
+      for (const types::RobotType t : { types::RobotType::HERO, types::RobotType::STANDARD_3 })
+      {
+        const auto [x, y, h] = sample(t); // 结构化绑定拆出 x/y/hp
+        if (h <= 0) continue;
+        geometry_msgs::PoseStamped pose;
+        mini_map_tools_.targetPoseTransform(x, y, &pose);
+        geometry_msgs::Point point;
+        point.x = pose.pose.position.x;
+        point.y = pose.pose.position.y;
+        point.z = 0.0;
+
+        const std::unordered_set<std::string> ally_area_names = navigation_tools_.determinePolygonsInWhich(point);
+        if (ally_area_names.count("middle_area") != 0)
+        {
+          ally_in_middle_area = true;
+          break;
+        }
+      }
+      if (event_data.central_point_state == 1 && ally_in_middle_area == true) //被己方占领且中央增益点有队友
+      {
+        return BT::NodeStatus::SUCCESS;
+      }
+      return BT::NodeStatus::FAILURE;
+    }
+
+  private:
+    perception::Subscriber &subscriber_;
+    tools::MiniMapTools &mini_map_tools_;
+    tools::NavigationTools &navigation_tools_;
+  };
+
+  class IsAllowDefend : public BT::ConditionNode
+  {
+  public:
+    IsAllowDefend(const std::string &name , const BT::NodeConfig &config , perception::Subscriber &subscriber) : ConditionNode(name ,config) , subscriber_(subscriber)
+    {
+
+    }
+
+    BT::NodeStatus tick() override
+    {
+      rm_msgs::EventData event_data = subscriber_.msgGetter<rm_msgs::EventData>(perception::Subscriber::TopicId::EVENT_DATA).message;
+      if (event_data.central_point_state == 2) //被对方占领
+      {
+        return BT::NodeStatus::SUCCESS;
+      }
+      return BT::NodeStatus::FAILURE;
+    }
+
+  private:
     perception::Subscriber &subscriber_;
   };
 }

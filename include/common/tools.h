@@ -359,8 +359,8 @@ namespace tools
     };
 
     static constexpr double kHoleReachTolerance{0.1};
-    static constexpr double kHoleZippedDuration{0.2};
-    static constexpr double kHoleAlignSettleDuration{0.2};
+    static constexpr double kHoleZippedDuration{0.3};
+    static constexpr double kHoleAlignSettleDuration{0.4};
 
     bool checkMbfClientState();
 

@@ -474,6 +474,7 @@ namespace tools
       {
         if (patrol_state_ == PatrolState::REACHED) //目标点信息发出去且到达目标，但是没有待够时间以重设has_determined_goal标志位的情况
         {
+          cmd_tools_.getSenders()->chassis_command_sender_->power_limit_->updateState(rm_common::PowerLimit::NORMAL);
           if (reached_need_gyro == true)
           {
             const double gyro_t = (ros::Time::now() - reach_time_).toSec();
@@ -496,6 +497,7 @@ namespace tools
         }
         else //目标点信息发出去但是还没有到达目标的情况，可能出现一些状况导致无法到达，因此需要做超时检测
         {
+          cmd_tools_.getSenders()->chassis_command_sender_->power_limit_->updateState(rm_common::PowerLimit::BURST);
           if (ros::Time::now() - planning_start_time_ > ros::Duration(max_planning_period_))
           {
             mbf_client_->cancelGoal();
@@ -876,8 +878,8 @@ namespace tools
             hole_mission_.state = HoleCrossState::ZIP;
             hole_mission_.state_enter_time = now;
             rm_msgs::SetMincoLimits set_minco_limits;
-            set_minco_limits.request.max_vel = 6.0;
-            set_minco_limits.request.max_acc = 10.0;
+            set_minco_limits.request.max_vel = 10.0;
+            set_minco_limits.request.max_acc = 20.0;
             set_minco_limits.request.use_yaml = false;
             set_minco_limit_client_.call(set_minco_limits);
           }
@@ -940,7 +942,7 @@ namespace tools
     case HoleCrossState::UNZIP:
       {
         applyPitchZipped(false);
-        if (elapsed > kHoleZippedDuration)
+        if (elapsed > 0.1)
         {
           ROS_INFO("[hole] mission done");
           releasePatrolState();

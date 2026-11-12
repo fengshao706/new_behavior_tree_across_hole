@@ -47,19 +47,32 @@
         <Inverter>
           <IsGameInBattle/>
         </Inverter>
-        <Parallel failure_count="1"
-                  success_count="-1">
-          <ChassisSlowGyro slow_gyro_vel_scale="1.4"
-                           slow_gyro_bias="1.7"/>
-          <SetBasePitchZipped zipped="false"/>
-          <YawSlowRound yaw_vel="-3.0"
-                        scan_range_circles="2"
-                        pitch_inside_vel="2.3"
-                        pitch_outside_vel="3.8"
-                        pitch_min="-0.5"
-                        pitch_max="0.01"
-                        breach_thresholds="0.1"/>
-        </Parallel>
+        <ReactiveIfThenElse>
+          <IsNeedInverseGimbal aim_priority="{aim_priority}"
+                               enemy_invincible_table="{enemy_invincible_table}"
+                               is_track_lock_gimbal="{is_track_lock_gimbal}"
+                               is_mission_lock_gimbal="{is_mission_lock_gimbal}"/>
+          <Parallel failure_count="1"
+                    success_count="-1">
+            <InverseGimbal/>
+            <ChassisSlowGyro slow_gyro_vel_scale="1.4"
+                             slow_gyro_bias="1.7"/>
+            <SetBasePitchZipped zipped="false"/>
+          </Parallel>
+          <Parallel failure_count="1"
+                    success_count="-1">
+            <ChassisSlowGyro slow_gyro_vel_scale="1.4"
+                             slow_gyro_bias="1.7"/>
+            <SetBasePitchZipped zipped="false"/>
+            <YawSlowRound yaw_vel="-3.0"
+                          scan_range_circles="2"
+                          pitch_inside_vel="2.3"
+                          pitch_outside_vel="3.8"
+                          pitch_min="-0.5"
+                          pitch_max="0.01"
+                          breach_thresholds="0.1"/>
+          </Parallel>
+        </ReactiveIfThenElse>
         <AlwaysSuccess/>
       </ReactiveIfThenElse>
       <ReviveIfDead self_is_weak="{self_is_weak}"
@@ -87,7 +100,8 @@
       <IsAllowChase game_total_time="{game_total_time}"
                     chase_restricted_zones="{chase_restricted_zones}"
                     enable_chase="{enable_chase}"
-                    chase_judge_result="{chase_judge_result}"/>
+                    chase_judge_result="{chase_judge_result}"
+                    is_mission_lock_gimbal="{is_mission_lock_gimbal}"/>
       <ChaseEnemy chase_judge_result="{chase_judge_result}"/>
       <AlwaysFailure/>
     </ReactiveIfThenElse>
@@ -109,7 +123,19 @@
                  _autoremap="true"/>
         <AlwaysFailure/>
       </ReactiveIfThenElse>
-      <PatrolTestArea is_track_lock_gimbal="{is_track_lock_gimbal}"/>
+      <ReactiveIfThenElse>
+        <IsAllowAttack/>
+        <PatrolAttackArea is_track_lock_gimbal="{is_track_lock_gimbal}"
+                          robot_color="{robot_color}"/>
+        <AlwaysFailure/>
+      </ReactiveIfThenElse>
+      <ReactiveIfThenElse>
+        <IsAllowDefend/>
+        <PatrolDefendArea is_track_lock_gimbal="{is_track_lock_gimbal}"
+                          robot_color="{robot_color}"/>
+        <AlwaysFailure/>
+      </ReactiveIfThenElse>
+      <PatrolMiddleArea is_track_lock_gimbal="{is_track_lock_gimbal}"/>
     </ReactiveFallback>
   </BehaviorTree>
 
@@ -181,6 +207,9 @@
         </RunOnce>
         <AlwaysFailure/>
       </IfThenElse>
+      <RunOnce then_skip="true">
+        <StartCalibrationController/>
+      </RunOnce>
       <OutputRightSwitchState state="{state}"/>
       <Switch3 case_1="auto"
                case_2="manual"
@@ -291,6 +320,7 @@
       <UpdateEnemyInvincibleState enemy_invincible_table="{enemy_invincible_table}"/>
       <UpdatePowerState/>
       <UpdateHeatState/>
+      <PublishMessage confirm_respawn="{confirm_respawn}"/>
     </Parallel>
   </BehaviorTree>
 
@@ -373,6 +403,8 @@
     </Action>
     <Action ID="InverseGimbal"
             editable="true"/>
+    <Condition ID="IsAllowAttack"
+               editable="true"/>
     <Condition ID="IsAllowChase"
                editable="true">
       <input_port name="game_total_time"
@@ -387,7 +419,12 @@
       <output_port name="chase_judge_result"
                    default="{chase_judge_result}"
                    type="chase_policy::ChaseJudgeResult"/>
+      <input_port name="is_mission_lock_gimbal"
+                  default="{is_mission_lock_gimbal}"
+                  type="bool"/>
     </Condition>
+    <Condition ID="IsAllowDefend"
+               editable="true"/>
     <Condition ID="IsGameInBattle"
                editable="true"/>
     <Condition ID="IsHeroInTrapezoid"
@@ -456,23 +493,41 @@
                    default="{state}"
                    type="std::string"/>
     </Action>
+    <Action ID="PatrolAttackArea"
+            editable="true">
+      <input_port name="is_track_lock_gimbal"
+                  default="{is_track_lock_gimbal}"
+                  type="bool"/>
+      <input_port name="robot_color"
+                  default="{robot_color}"
+                  type="std::string"/>
+    </Action>
+    <Action ID="PatrolDefendArea"
+            editable="true">
+      <input_port name="is_track_lock_gimbal"
+                  default="{is_track_lock_gimbal}"
+                  type="bool"/>
+      <input_port name="robot_color"
+                  default="{robot_color}"
+                  type="std::string"/>
+    </Action>
     <Action ID="PatrolEnemyOutpostArea"
             editable="true">
       <input_port name="robot_color"
                   default="{robot_color}"
                   type="std::string"/>
     </Action>
+    <Action ID="PatrolMiddleArea"
+            editable="true">
+      <input_port name="is_track_lock_gimbal"
+                  default="{is_track_lock_gimbal}"
+                  type="bool"/>
+    </Action>
     <Action ID="PatrolSentryPatrolArea"
             editable="true">
       <input_port name="robot_color"
                   default="{robot_color}"
                   type="std::string"/>
-    </Action>
-    <Action ID="PatrolTestArea"
-            editable="true">
-      <input_port name="is_track_lock_gimbal"
-                  default="{is_track_lock_gimbal}"
-                  type="bool"/>
     </Action>
     <Action ID="PreAimingBase"
             editable="true">
@@ -503,6 +558,12 @@
       <input_port name="red_outpost_poses"
                   default="{red_outpost_poses}"
                   type="std::vector&lt;geometry_msgs::PointStamped&gt;"/>
+    </Action>
+    <Action ID="PublishMessage"
+            editable="true">
+      <input_port name="confirm_respawn"
+                  default="{confirm_respawn}"
+                  type="bool"/>
     </Action>
     <Control ID="ReactiveIfThenElse"
              editable="true"/>
@@ -569,6 +630,8 @@
     <Action ID="ShooterReady"
             editable="true"/>
     <Action ID="ShooterStop"
+            editable="true"/>
+    <Action ID="StartCalibrationController"
             editable="true"/>
     <Action ID="StartMainControllers"
             editable="true"/>

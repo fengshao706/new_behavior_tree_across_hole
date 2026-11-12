@@ -103,15 +103,21 @@ namespace chase_policy
       set_debug("target_not_attackable", "");
       return PROHIBITED;
     }
-    if (!chase_gate_input.ally_in_middle_area)
-    {
-      set_debug("no_ally_in_middle", "");
-      return PROHIBITED;
-    }
+    // if (!chase_gate_input.ally_in_middle_area)
+    // {
+    //   set_debug("no_ally_in_middle", "");
+    //   return PROHIBITED;
+    // }
 
     if (chase_gate_input.line_of_sight_blocked)
     {
       set_debug("los_blocked", "");
+      return PROHIBITED;
+    }
+
+    if (chase_gate_input.present_game_time < 60)
+    {
+      set_debug("present time < 60", "");
       return PROHIBITED;
     }
 

@@ -27,7 +27,7 @@ rm_behavior_tree:
     neutral_cost: 40  #------------
     lethal_cost: 253  #-------------
     road_area_align_yaw: 0.0
-    road_area_align_yaw_tolerance: 0.18
+    road_area_align_yaw_tolerance: 0.08
     road_area_align_angular_vel: 2.5
     road_area_align_timeout: 5.0   # 起伏路段区对齐超时，超时未对准则放弃返回 FAILURE
     virtual_wall_service_name: "/virtual_wall"
@@ -218,7 +218,7 @@ rm_behavior_tree:
     accel_z:
       - [ 50.0,99.0 ]
     max_power_limit: 200.0
-    safety_power: 150.0
+    safety_power: 350.0
     burst_power: 150 #---------
     extra_power: 150 #--------
     standard_power: 150.0

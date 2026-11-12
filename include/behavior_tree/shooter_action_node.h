@@ -115,6 +115,7 @@ namespace shooter
     {
       ros::Time time = ros::Time::now();
       cmd_tools_.getSenders()->shooter_command_sender_->setMode(rm_msgs::ShootCmd::PUSH);
+      cmd_tools_.getSenders()->shooter_command_sender_->setShootFrequency(rm_common::HeatLimit::HIGH);
       cmd_tools_.getSenders()->shooter_command_sender_->checkError(ros::Time::now());
       cmd_tools_.getSenders()->shooter_command_sender_->sendCommand(time);
       return BT::NodeStatus::RUNNING;

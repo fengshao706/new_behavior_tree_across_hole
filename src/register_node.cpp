@@ -167,6 +167,13 @@ namespace register_node
           name, config, cmd_tools, subscriber,publisher, navigation_tools, controller_tools);
       });
 
+    factory.registerBuilder<PublishMessage>(
+      "PublishMessage",
+      [&publisher](const std::string& name, const BT::NodeConfig& config)
+      {
+        return std::make_unique<PublishMessage>(name, config, publisher);
+      });
+
     // ==================== 1. 仅依赖黑板的云台控制节点 ====================
 
     factory.registerBuilder<gimbal::SetGimbalMode>(
@@ -481,11 +488,32 @@ namespace register_node
         return std::make_unique<Test2>(name, config);
       });
 
-    factory.registerBuilder<chassis::PatrolTestArea>(
+    factory.registerBuilder<chassis::PatrolMiddleArea>(
       "PatrolTestArea",
       [&navigation_tools , &cmd_tools , &gimbal_tools](const std::string& name, const BT::NodeConfig& config)
       {
-        return std::make_unique<chassis::PatrolTestArea>(name, config,navigation_tools,cmd_tools , gimbal_tools);
+        return std::make_unique<chassis::PatrolMiddleArea>(name, config,navigation_tools,cmd_tools , gimbal_tools);
+      });
+
+    factory.registerBuilder<chassis::PatrolAttackArea>(
+      "PatrolAttackArea",
+      [&navigation_tools , &cmd_tools , &gimbal_tools](const std::string& name, const BT::NodeConfig& config)
+      {
+        return std::make_unique<chassis::PatrolAttackArea>(name, config,navigation_tools,cmd_tools , gimbal_tools);
+      });
+
+    factory.registerBuilder<chassis::PatrolDefendArea>(
+      "PatrolDefendArea",
+      [&navigation_tools , &cmd_tools , &gimbal_tools](const std::string& name, const BT::NodeConfig& config)
+      {
+        return std::make_unique<chassis::PatrolDefendArea>(name, config,navigation_tools,cmd_tools , gimbal_tools);
+      });
+
+    factory.registerBuilder<chassis::PatrolMiddleArea>(
+      "PatrolMiddleArea",
+      [&navigation_tools , &cmd_tools , &gimbal_tools](const std::string& name, const BT::NodeConfig& config)
+      {
+        return std::make_unique<chassis::PatrolMiddleArea>(name, config,navigation_tools,cmd_tools , gimbal_tools);
       });
 
     factory.registerBuilder<condition_node::IsPoseValid>(
@@ -626,6 +654,20 @@ namespace register_node
       [&navigation_tools,&mini_map_tools,&subscriber,&tf_accessor,&enemy_hp_state_tracker](const std::string& name, const BT::NodeConfig& config)
       {
         return std::make_unique<condition_node::IsAllowChase>(name, config,navigation_tools,mini_map_tools,subscriber,tf_accessor,enemy_hp_state_tracker);
+      });
+
+    factory.registerBuilder<condition_node::IsAllowAttack>(
+      "IsAllowAttack",
+      [&subscriber,&mini_map_tools,&navigation_tools](const std::string& name, const BT::NodeConfig& config)
+      {
+        return std::make_unique<condition_node::IsAllowAttack>(name, config,subscriber,mini_map_tools,navigation_tools);
+      });
+
+    factory.registerBuilder<condition_node::IsAllowDefend>(
+      "IsAllowDefend",
+      [&subscriber](const std::string& name, const BT::NodeConfig& config)
+      {
+        return std::make_unique<condition_node::IsAllowDefend>(name, config,subscriber);
       });
 
     factory.registerBuilder<UpdatePostureState>(

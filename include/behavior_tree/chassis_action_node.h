@@ -683,10 +683,128 @@ namespace chassis
     tools::CmdTools &cmd_tools_;
   };
 
-  class PatrolTestArea : public BT::StatefulActionNode
+  class PatrolAttackArea : public BT::StatefulActionNode
   {
   public:
-    PatrolTestArea(const std::string & name ,const BT::NodeConfig & config  , tools::NavigationTools &navigation_tools , tools::CmdTools &cmd_tools , tools::GimbalTools &gimbal_tools) : BT::StatefulActionNode(name,config)  , navigation_tools_(navigation_tools), cmd_tools_(cmd_tools) , gimbal_tools_(gimbal_tools)
+    PatrolAttackArea(const std::string & name ,const BT::NodeConfig & config  , tools::NavigationTools &navigation_tools , tools::CmdTools &cmd_tools , tools::GimbalTools &gimbal_tools) : BT::StatefulActionNode(name,config)  , navigation_tools_(navigation_tools), cmd_tools_(cmd_tools) , gimbal_tools_(gimbal_tools)
+    {
+
+    }
+
+    static BT::PortsList providedPorts()
+    {
+      return { BT::InputPort<bool>("is_track_lock_gimbal"),
+                    BT::InputPort<std::string>("robot_color")};
+    }
+
+    BT::NodeStatus onStart() override
+    {
+      std::string robot_color;
+      getInput<std::string>("robot_color",robot_color);
+      target_area_name = robot_color + "_attack_area";
+      return BT::NodeStatus::RUNNING;
+    }
+
+    BT::NodeStatus onRunning() override
+    {
+      if (navigation_tools_.stepHoleCrossing())
+      {
+        return BT::NodeStatus::RUNNING;
+      }
+      cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(false);
+      cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
+      cmd_tools_.setZippedPitchHold(false, 0.0);
+      bool track_lock = false;
+      getInput<bool>("is_track_lock_gimbal", track_lock);
+      if (!track_lock)
+        gimbal_tools_.yawSlowRoundStep();
+      navigation_tools_.patrol(navigation_tools_.getPatrolPoint(target_area_name,true),5.0,false,true,true);
+      return BT::NodeStatus::RUNNING;
+    }
+
+    void onHalted() override
+    {
+      navigation_tools_.getMbfClient()->cancelGoal();
+      navigation_tools_.resetPatrolState();
+      cmd_tools_.getSenders()->vel_2d_command_sender_->setZero();
+      cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(ros::Time::now());
+      bool track_lock = false;
+      getInput<bool>("is_track_lock_gimbal", track_lock);
+      if (!track_lock)
+        cmd_tools_.getSenders()->gimbal_command_sender_->setZero();
+    }
+
+  private:
+    std::string robot_color;
+    std::string target_area_name;
+    tools::NavigationTools &navigation_tools_;
+    tools::CmdTools &cmd_tools_;
+    tools::GimbalTools &gimbal_tools_;
+  };
+
+  class PatrolDefendArea : public BT::StatefulActionNode
+  {
+  public:
+    PatrolDefendArea(const std::string & name ,const BT::NodeConfig & config  , tools::NavigationTools &navigation_tools , tools::CmdTools &cmd_tools , tools::GimbalTools &gimbal_tools) : BT::StatefulActionNode(name,config)  , navigation_tools_(navigation_tools), cmd_tools_(cmd_tools) , gimbal_tools_(gimbal_tools)
+    {
+
+    }
+
+    static BT::PortsList providedPorts()
+    {
+      return { BT::InputPort<bool>("is_track_lock_gimbal"),
+                    BT::InputPort<std::string>("robot_color")};
+    }
+
+    BT::NodeStatus onStart() override
+    {
+      std::string robot_color;
+      getInput<std::string>("robot_color",robot_color);
+      target_area_name = robot_color + "_defend_area";
+      return BT::NodeStatus::RUNNING;
+    }
+
+    BT::NodeStatus onRunning() override
+    {
+      if (navigation_tools_.stepHoleCrossing())
+      {
+        return BT::NodeStatus::RUNNING;
+      }
+      cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(false);
+      cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
+      cmd_tools_.setZippedPitchHold(false, 0.0);
+      bool track_lock = false;
+      getInput<bool>("is_track_lock_gimbal", track_lock);
+      if (!track_lock)
+        gimbal_tools_.yawSlowRoundStep();
+      navigation_tools_.patrol(navigation_tools_.getPatrolPoint(target_area_name,true),5.0,false,true,true);
+      return BT::NodeStatus::RUNNING;
+    }
+
+    void onHalted() override
+    {
+      navigation_tools_.getMbfClient()->cancelGoal();
+      navigation_tools_.resetPatrolState();
+      cmd_tools_.getSenders()->vel_2d_command_sender_->setZero();
+      cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(ros::Time::now());
+      bool track_lock = false;
+      getInput<bool>("is_track_lock_gimbal", track_lock);
+      if (!track_lock)
+        cmd_tools_.getSenders()->gimbal_command_sender_->setZero();
+    }
+
+  private:
+    std::string robot_color;
+    std::string target_area_name;
+    tools::NavigationTools &navigation_tools_;
+    tools::CmdTools &cmd_tools_;
+    tools::GimbalTools &gimbal_tools_;
+  };
+
+  class PatrolMiddleArea : public BT::StatefulActionNode
+  {
+  public:
+    PatrolMiddleArea(const std::string & name ,const BT::NodeConfig & config  , tools::NavigationTools &navigation_tools , tools::CmdTools &cmd_tools , tools::GimbalTools &gimbal_tools) : BT::StatefulActionNode(name,config)  , navigation_tools_(navigation_tools), cmd_tools_(cmd_tools) , gimbal_tools_(gimbal_tools)
     {
 
     }
