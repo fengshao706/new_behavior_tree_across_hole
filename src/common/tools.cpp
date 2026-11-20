@@ -8,8 +8,7 @@
 
 namespace tools
 {
-  CmdTools::CmdTools(ros::NodeHandle& nh, BT::Blackboard& blackboard) : tf_listener_(tf_buffer_),
-                                                                        blackboard_(blackboard)
+  CmdTools::CmdTools(ros::NodeHandle& nh, BT::Blackboard& blackboard) : blackboard_(blackboard)
   {
     senders_ = std::make_unique<Senders>();
     ros::NodeHandle chassis_nh(nh, "chassis");
@@ -20,8 +19,8 @@ namespace tools
     senders_->gimbal_command_sender_ = std::make_unique<rm_common::GimbalCommandSender>(gimbal_nh);
     ros::NodeHandle shooter_nh(nh, "switcher");
     senders_->shooter_command_sender_ = std::make_unique<rm_common::ShooterCommandSender>(shooter_nh);
-    ros::NodeHandle base_pitch_nh(nh, "base_pitch");
-    senders_->base_pitch_command_sender_ = std::make_unique<rm_common::BasePitchCommandSender>(base_pitch_nh);
+    ros::NodeHandle roll_nh(nh, "roll");
+    senders_->roll_command_sender_ = std::make_unique<rm_common::RollCommandSender>(roll_nh);
     dClient_ = std::make_unique<dynamic_reconfigure::Client<global_planner::GlobalPlannerConfig>>(
       "/move_base_flex/GlobalPlanner");
 
@@ -89,55 +88,6 @@ namespace tools
     return ramp_pitch_->output();
   }
 
-  void CmdTools::setGlobalPlannerParam(int lethal_cost, int neutral_cost)
-  {
-    if (last_lethal_cost_ != lethal_cost || last_neutral_cost_ != neutral_cost)
-    {
-      global_planner::GlobalPlannerConfig config;
-      dClient_->getCurrentConfiguration(config);
-      ROS_INFO_STREAM("cur neutral cost: " << config.neutral_cost << " target neutral_cost:" << neutral_cost
-        << " cur lethal cost:" << config.lethal_cost
-        << " target lethal cost:" << lethal_cost);
-      config.neutral_cost = neutral_cost;
-      config.lethal_cost = lethal_cost;
-      last_neutral_cost_ = neutral_cost;
-      last_lethal_cost_ = lethal_cost;
-      dClient_->setConfiguration(config);
-    }
-  }
-
-  void CmdTools::getGlobalPlannerDefaultConfig()
-  {
-    //    global_planner::GlobalPlannerConfig config;
-    //    dClient_->getCurrentConfiguration(config);
-    //    default_neutral_cost_ = config.neutral_cost;
-    //    default_lethal_cost_ = config.lethal_cost;
-    //    last_neutral_cost_ = config.neutral_cost;
-    //    last_lethal_cost_ = config.lethal_cost;
-    //    ROS_INFO_STREAM_THROTTLE(1.0, "default neutral cost:" << default_neutral_cost_
-    //                                                          << "default lethal cost:" << default_lethal_cost_);
-  }
-
-  void CmdTools::sendStackGimbalCommand(ros::Time time)
-  {
-    if (zipped_pitch_hold_enable_)
-    {
-      const double yaw = (senders_->gimbal_command_sender_->getMsg()->mode == rm_msgs::GimbalCmd::TRAJ)
-                           ? senders_->gimbal_command_sender_->getMsg()->traj_yaw
-                           : zipped_pitch_hold_yaw_;
-      senders_->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::TRAJ);
-      senders_->gimbal_command_sender_->setGimbalTrajFrameId("odom");
-      senders_->gimbal_command_sender_->setGimbalTraj(yaw, zipped_pitch_);
-    }
-    senders_->gimbal_command_sender_->sendCommand(time);
-  }
-
-  void CmdTools::setZippedPitchHold(bool enable, double yaw)
-  {
-    zipped_pitch_hold_enable_ = enable;
-    zipped_pitch_hold_yaw_ = yaw;
-  }
-
   void CmdTools::sendGimbalTrajTo(double yaw, double pitch)
   {
     senders_->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::TRAJ);
@@ -149,21 +99,6 @@ namespace tools
   double CmdTools::getZippedPitch() const
   {
     return zipped_pitch_;
-  }
-
-  void CmdTools::setStackGimbalMode(int mode)
-  {
-    senders_->gimbal_command_sender_->setMode(mode);
-  }
-
-  void CmdTools::setStackGimbalRate(double scale_base_yaw, double scale_yaw, double scale_pitch)
-  {
-    senders_->gimbal_command_sender_->setRate(scale_yaw, scale_pitch);
-  }
-
-  void CmdTools::setStackGimbalPoint()
-  {
-    //void
   }
 
   PlannerTools::PlannerTools(ros::NodeHandle& bt_nh) : ServiceCallerBase<rm_msgs::SetLimitVel>(bt_nh, "/set_limit_vel"),
@@ -206,12 +141,6 @@ namespace tools
     EnableYawHoldBase::service_.request.enable = enable;
     EnableYawHoldBase::service_.request.target_yaw = target_yaw;
     EnableYawHoldBase::callService();
-  }
-
-  tf2_ros::Buffer& CmdTools::getTfBuffer()
-  {
-    return tf_buffer_;
-    //  std::pair<ros::Time, geometry_msgs::TransformStamped> check_obstacle_{};
   }
 
   geometry_msgs::PoseStamped getZonesPosition(const std::string& area_name, BT::Blackboard& blackboard,
@@ -650,7 +579,7 @@ namespace tools
       set_minco_limits.request.max_acc = 5.0;
       set_minco_limits.request.use_yaml = true;
       set_minco_limit_client_.call(set_minco_limits);
-      applyPitchZipped(false);
+      applyRollZipped(false);
     }
     planner_tools_.setYawHold(false);
     if (mbf_client_)
@@ -773,12 +702,20 @@ namespace tools
         }
         if (hole_mission_.state == HoleCrossState::GO_POST)
         {
-          applyPitchZipped(true); //到达判定前先保持折叠，避免到达那一 tick 被展开
+          applyRollZipped(true); //到达判定前先保持折叠，避免到达那一 tick 被展开
         }
         if (holeGoalReached(goal))
         {
           if (hole_mission_.state == HoleCrossState::GO_PRE)
           {
+            bool is_track_lock_gimbal = false;
+            blackboard_.get<bool>("is_track_lock_gimbal",is_track_lock_gimbal);
+            if (is_track_lock_gimbal == true)
+            {
+              patrol(goal,5,false,true,true);
+              break;
+            }
+
             hole_mission_.state = HoleCrossState::ALIGN;
             hole_mission_.align_start_time = now;
             hole_mission_.align_settle_start_time = ros::Time(0);
@@ -804,7 +741,7 @@ namespace tools
           ROS_WARN("[hole] patrol timeout, abort mission");
           getMbfClient()->cancelGoal();
           planner_tools_.setYawHold(false);
-          applyPitchZipped(false);
+          applyRollZipped(false);
           rm_msgs::SetMincoLimits set_minco_limits;
           set_minco_limits.request.max_vel = 2.5;
           set_minco_limits.request.max_acc = 5.0;
@@ -893,7 +830,7 @@ namespace tools
           cmd_tools_.getSenders()->vel_2d_command_sender_->setZero();
           cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(now, true);
           cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(now);
-          applyPitchZipped(false);
+          applyRollZipped(false);
           rm_msgs::SetMincoLimits set_minco_limits;
           set_minco_limits.request.max_vel = 2.5;
           set_minco_limits.request.max_acc = 5.0;
@@ -928,7 +865,7 @@ namespace tools
 
     case HoleCrossState::ZIP:
       {
-        applyPitchZipped(true);
+        applyRollZipped(true);
         if (elapsed > kHoleZippedDuration) //折叠命令发够时间的情况
         {
           hole_mission_.state = HoleCrossState::GO_POST;
@@ -941,7 +878,7 @@ namespace tools
 
     case HoleCrossState::UNZIP:
       {
-        applyPitchZipped(false);
+        applyRollZipped(false);
         if (elapsed > 0.1)
         {
           ROS_INFO("[hole] mission done");
@@ -959,6 +896,8 @@ namespace tools
 
   bool NavigationTools::holeGoalReached(const geometry_msgs::PoseStamped& goal)
   {
+    double pre_hole_reach_tolerance = 0.1;
+    double post_hole_reach_tolerance = 0.35;
     if (patrol_state_ == PatrolState::REACHED)
     {
       return true;
@@ -973,7 +912,10 @@ namespace tools
       const auto cur_in_map = tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::MAP,
                                                           perception::TfAccessor::FrameId::BASE_LINK);
       return std::hypot(cur_in_map.transform.translation.x - goal.pose.position.x,
-                        cur_in_map.transform.translation.y - goal.pose.position.y) < kHoleReachTolerance;
+                        cur_in_map.transform.translation.y - goal.pose.position.y) < (hole_mission_.state ==
+             HoleCrossState::GO_PRE
+               ? pre_hole_reach_tolerance
+               : post_hole_reach_tolerance);
     }
     catch (const tf2::TransformException&)
     {
@@ -981,26 +923,21 @@ namespace tools
     }
   }
 
-  void NavigationTools::applyPitchZipped(bool zipped)
+  void NavigationTools::applyRollZipped(bool zipped)
   {
-    double current_yaw = 0.0;
-    double current_pitch = 0.0;
-    try
+    if (zipped == false)
     {
-      current_yaw = yawFromQuat(tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::ODOM,
-                                                            perception::TfAccessor::FrameId::YAW).transform.rotation);
-      double roll, yaw;
-      quatToRPY(tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::ODOM,
-                                            perception::TfAccessor::FrameId::PITCH).transform.rotation,
-                roll, current_pitch, yaw);
-    }
-    catch (const tf2::TransformException&)
+      cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::TRAJ);
+    }else
     {
+      cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->raw_base_yaw_pos = 0.0;
+      cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->raw_yaw_pos = 0.0;
+      cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->raw_pitch_pos = 0.0;
+      cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::RAW);
     }
-    cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(zipped);
-    cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
-    cmd_tools_.setZippedPitchHold(zipped, zipped ? current_yaw : 0.0);
-    cmd_tools_.sendGimbalTrajTo(current_yaw, zipped ? cmd_tools_.getZippedPitch() : current_pitch);
+    cmd_tools_.getSenders()->gimbal_command_sender_->sendCommand(ros::Time::now());
+    cmd_tools_.getSenders()->roll_command_sender_->setIsZipped(zipped);
+    cmd_tools_.getSenders()->roll_command_sender_->sendCommand(ros::Time::now());
   }
 
   bool NavigationTools::isPointInPolygon(const geometry_msgs::Point& point,
@@ -1573,6 +1510,16 @@ namespace tools
     }
   }
 
+  void ControllerTools::stopGimbalController()
+  {
+      controller_manager_->stopController("gimbal_controller");
+  }
+
+  void ControllerTools::startGimbalController()
+  {
+    controller_manager_->startController("gimbal_controller");
+  }
+
   GimbalTools::GimbalTools(perception::TfAccessor& tf_accessor, CmdTools& cmd_tools, ros::NodeHandle& bt_nh) :
     tf_accessor_(tf_accessor), cmd_tools_(cmd_tools), bt_nh(bt_nh)
   {
@@ -1667,7 +1614,7 @@ namespace tools
       traj_pitch_ = min_pitch_angle_; //做保护
     cmd_tools_.getSenders()->gimbal_command_sender_->setGimbalTrajFrameId("odom"); //odom to base_yaw
     cmd_tools_.getSenders()->gimbal_command_sender_->setGimbalTraj(traj_yaw_, traj_pitch_);
-    cmd_tools_.sendStackGimbalCommand(ros::Time::now());
+    cmd_tools_.getSenders()->gimbal_command_sender_->sendCommand(ros::Time::now());
   }
 
   void GimbalTools::setStackGimbalRate()
@@ -1688,7 +1635,7 @@ namespace tools
       traj_pitch_ = min_pitch_angle_; //做保护
     cmd_tools_.getSenders()->gimbal_command_sender_->setGimbalTrajFrameId("odom"); //odom to base_yaw
     cmd_tools_.getSenders()->gimbal_command_sender_->setGimbalTraj(traj_yaw_, traj_pitch_);
-    cmd_tools_.sendStackGimbalCommand(ros::Time::now());
+    cmd_tools_.getSenders()->gimbal_command_sender_->sendCommand(ros::Time::now());
   }
 
   void GimbalTools::resetTrajToCurrent()
@@ -1761,7 +1708,7 @@ namespace tools
     tf2::doTransform(point_of_map, point_of_odom, map2odom); //中文语义：将map坐标系的物体转换到odom下
     cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::DIRECT);
     cmd_tools_.getSenders()->gimbal_command_sender_->setPoint(point_of_odom);
-    cmd_tools_.sendStackGimbalCommand(ros::Time::now());
+    cmd_tools_.getSenders()->gimbal_command_sender_->sendCommand(ros::Time::now());
   }
 
   void GimbalTools::setStackGimbalTrack()
@@ -1770,7 +1717,7 @@ namespace tools
     // double bullet_speed = union_cmd_sender_->double_barrel_cmd_sender_->getSpeed();
     double bullet_speed = cmd_tools_.getSenders()->shooter_command_sender_->getSpeed();
     cmd_tools_.getSenders()->gimbal_command_sender_->setBulletSpeed(bullet_speed);
-    cmd_tools_.sendStackGimbalCommand(ros::Time::now());
+    cmd_tools_.getSenders()->gimbal_command_sender_->sendCommand(ros::Time::now());
   }
 
   AutoAimTools::AutoAimTools(ros::NodeHandle& bt_nh, CmdTools& cmd_tools,

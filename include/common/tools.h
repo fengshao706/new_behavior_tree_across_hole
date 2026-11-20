@@ -102,7 +102,7 @@ namespace tools
       std::unique_ptr<rm_common::GimbalCommandSender> gimbal_command_sender_;
       std::unique_ptr<rm_common::ShooterCommandSender> shooter_command_sender_;
       std::unique_ptr<rm_common::Vel2DCommandSender> vel_2d_command_sender_;
-      std::unique_ptr<rm_common::BasePitchCommandSender> base_pitch_command_sender_;
+      std::unique_ptr<rm_common::RollCommandSender> roll_command_sender_;
     };
 
     CmdTools(ros::NodeHandle& nh, BT::Blackboard& blackboard);
@@ -121,20 +121,6 @@ namespace tools
 
     double smoothlyPitchOutput(const double cmd);
 
-    void setGlobalPlannerParam(int lethal_cost, int neutral_cost);
-
-    void getGlobalPlannerDefaultConfig();
-
-    void sendStackGimbalCommand(ros::Time time);
-
-    void setStackGimbalMode(int mode);
-
-    /**@brief 折叠(base_pitch zipped)期间强制云台走 TRAJ：pitch 压到 zipped_pitch，yaw 沿用指令里的 traj_yaw
-     *@param enable 是否开启
-     *@param yaw 上游不是 TRAJ 时用来兜底的当前实际 yaw(odom 下的 yaw 帧角)
-     * **/
-    void setZippedPitchHold(bool enable, double yaw);
-
     /**@brief 主动下发一次云台 TRAJ 指令(odom 系)
      *@param yaw 目标偏航角
      *@param pitch 目标俯仰角
@@ -144,12 +130,6 @@ namespace tools
     /**@brief 折叠姿态的 pitch 目标值(来自 pitch/zipped_pitch)
      * **/
     [[nodiscard]] double getZippedPitch() const;
-
-    void setStackGimbalRate(double scale_base_yaw, double scale_yaw, double scale_pitch);
-
-    void setStackGimbalPoint();
-
-    tf2_ros::Buffer& getTfBuffer();
 
   private:
     std::unique_ptr<Senders> senders_;
@@ -165,11 +145,7 @@ namespace tools
 
     int last_neutral_cost_, last_lethal_cost_, default_neutral_cost_, default_lethal_cost_;
 
-    tf2_ros::Buffer tf_buffer_;
-    tf2_ros::TransformListener tf_listener_;
     BT::Blackboard& blackboard_;
-    bool zipped_pitch_hold_enable_{false};
-    double zipped_pitch_hold_yaw_{0.0};
     double zipped_pitch_{0.0};
     //  std::deque<std::pair<geometry_msgs::PoseStamped, geometry_msgs::PoseStamped>> goal_deque;
   };
@@ -358,7 +334,6 @@ namespace tools
       bool goal_sent{false};
     };
 
-    static constexpr double kHoleReachTolerance{0.1};
     static constexpr double kHoleZippedDuration{0.3};
     static constexpr double kHoleAlignSettleDuration{0.4};
 
@@ -377,7 +352,7 @@ namespace tools
 
     bool holeGoalReached(const geometry_msgs::PoseStamped& goal);
 
-    void applyPitchZipped(bool zipped);
+    void applyRollZipped(bool zipped);
 
     void reachGoalJudgement(const actionlib::SimpleClientGoalState& state,
                             const mbf_msgs::MoveBaseResultConstPtr& result);
@@ -474,6 +449,14 @@ namespace tools
     /**@brief 用于从参数文件中列出来的calibration_controllers中停止对应的控制器
      * **/
     void stopCalibrationController();
+
+    /**@brief 单独停止云台控制器
+     * **/
+    void stopGimbalController();
+
+    /**@brief 单独启动云台控制器
+     * **/
+    void startGimbalController();
 
   private:
     ros::NodeHandle& bt_nh_;

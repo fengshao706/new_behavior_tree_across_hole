@@ -3,6 +3,7 @@
     <include path="test.xml"/>
     <!-- Description of Node Models (used by Groot) -->
     <TreeNodesModel>
+        <Action ID="AlignChassis" editable="true"/>
         <Action ID="AlignToRoadAreaYaw" editable="true">
             <input_port name="hole_line_yaws" default="{hole_line_yaws}" type="std::unordered_map&lt;std::string, double&gt;"/>
             <input_port name="road_area_align_yaw_tolerance" default="{road_area_align_yaw_tolerance}" type="double"/>

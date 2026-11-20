@@ -127,7 +127,7 @@ namespace gimbal
       target2odom.header.frame_id = "odom";
       target2odom.point.x = subscriber_.msgGetter<rm_msgs::BackData>(perception::Subscriber::TopicId::BACK_DATA).message.targets[0].position.x;
       target2odom.point.y = subscriber_.msgGetter<rm_msgs::BackData>(perception::Subscriber::TopicId::BACK_DATA).message.targets[0].position.y;
-      target2odom.point.z = subscriber_.msgGetter<rm_msgs::BackData>(perception::Subscriber::TopicId::BACK_DATA).message.targets[0].position.z;
+      target2odom.point.z = 0.5;
       tf2::doTransform(target2odom, back_of_map_, odom2map); //获取目标在odom上面的位置
       return BT::NodeStatus::RUNNING;
     }
@@ -336,8 +336,8 @@ namespace gimbal
     BT::NodeStatus onRunning() override
     {
       zipped_ = getInput<bool>("zipped").value();
-      cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(zipped_);
-      cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
+      cmd_tools_.getSenders()->roll_command_sender_->setIsZipped(zipped_);
+      cmd_tools_.getSenders()->roll_command_sender_->sendCommand(ros::Time::now());
 
       double current_yaw = 0.0;
       try
@@ -349,14 +349,12 @@ namespace gimbal
       {
         ROS_WARN_THROTTLE(0.5, "[BT] SetBasePitchZipped can not get yaw frame: %s", ex.what());
       }
-      cmd_tools_.setZippedPitchHold(zipped_, current_yaw);
       return BT::NodeStatus::RUNNING;
     }
 
     void onHalted() override
     {
-      cmd_tools_.getSenders()->base_pitch_command_sender_->setZero();
-      cmd_tools_.setZippedPitchHold(false, 0.0);
+      cmd_tools_.getSenders()->roll_command_sender_->setZero();
     }
 
   private:

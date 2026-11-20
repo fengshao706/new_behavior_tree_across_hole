@@ -334,9 +334,8 @@ namespace chassis
       {
         return BT::NodeStatus::RUNNING;
       }
-      cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(false);
-      cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
-      cmd_tools_.setZippedPitchHold(false, 0.0);
+      cmd_tools_.getSenders()->roll_command_sender_->setIsZipped(false);
+      cmd_tools_.getSenders()->roll_command_sender_->sendCommand(ros::Time::now());
       bool track_lock = false;
       getInput<bool>("is_track_lock_gimbal", track_lock);
       if (!track_lock)
@@ -711,9 +710,8 @@ namespace chassis
       {
         return BT::NodeStatus::RUNNING;
       }
-      cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(false);
-      cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
-      cmd_tools_.setZippedPitchHold(false, 0.0);
+      cmd_tools_.getSenders()->roll_command_sender_->setIsZipped(false);
+      cmd_tools_.getSenders()->roll_command_sender_->sendCommand(ros::Time::now());
       bool track_lock = false;
       getInput<bool>("is_track_lock_gimbal", track_lock);
       if (!track_lock)
@@ -770,9 +768,8 @@ namespace chassis
       {
         return BT::NodeStatus::RUNNING;
       }
-      cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(false);
-      cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
-      cmd_tools_.setZippedPitchHold(false, 0.0);
+      cmd_tools_.getSenders()->roll_command_sender_->setIsZipped(false);
+      cmd_tools_.getSenders()->roll_command_sender_->sendCommand(ros::Time::now());
       bool track_lock = false;
       getInput<bool>("is_track_lock_gimbal", track_lock);
       if (!track_lock)
@@ -826,9 +823,8 @@ namespace chassis
       {
         return BT::NodeStatus::RUNNING;
       }
-      cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(false);
-      cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
-      cmd_tools_.setZippedPitchHold(false, 0.0);
+      cmd_tools_.getSenders()->roll_command_sender_->setIsZipped(false);
+      cmd_tools_.getSenders()->roll_command_sender_->sendCommand(ros::Time::now());
       bool track_lock = false;
       getInput<bool>("is_track_lock_gimbal", track_lock);
       if (!track_lock)
@@ -1227,8 +1223,7 @@ namespace chassis
     {
       navigation_tools_.getMbfClient()->cancelGoal();
       navigation_tools_.resetPatrolState();
-      cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(false);
-      cmd_tools_.setZippedPitchHold(false, 0.0);
+      cmd_tools_.getSenders()->roll_command_sender_->setIsZipped(false);
       setOutput<bool>("is_first_stage",true);
     }
 

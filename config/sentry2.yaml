@@ -18,7 +18,7 @@ rm_behavior_tree:
     trigger_relocate: true
 
   planner:
-    move_gyro_vel: 8.0
+    move_gyro_vel: 10.0
     limit_vel: 0.8
     default_limit_vel: 6.0
     attack_remain_time: 10.0 #--------
@@ -62,7 +62,7 @@ rm_behavior_tree:
 
     hole_line_yaw: #half_points:第一个点为红色方半场,第二个点为蓝色方半场(选目标点+算对齐角); door_line:洞口红蓝两侧端面各两点(仅用于过洞相交判定)
       blue_hole_area:
-        half_points: [ [ 5.248, 5.386 , 0.000 ], [ 3.106, 5.381, 0.000 ] ]
+        half_points: [ [ 5.248, 5.386 , 0.000 ], [ 2.707, 5.276, 0.000 ] ]
         door_line:
           red: [ [ 4.647, 5.825, 0.000 ], [ 4.655, 4.951, 0.000 ] ] #需按洞口红方端面实测替换
           blue: [ [ 3.936, 5.770, 0.000 ], [ 3.939, 4.951, 0.000 ] ] #需按洞口蓝方端面实测替换
@@ -242,7 +242,7 @@ rm_behavior_tree:
       scan_range_circles: 2
       pitch_inside_vel: 4.5
       pitch_outside_vel: 5.8
-      pitch_min: -0.40
+      pitch_min: -0.33
       pitch_max: 0.01
       breach_thresholds: 0.1
     blue_outpost_positions: [
@@ -314,7 +314,7 @@ rm_behavior_tree:
       - [ 50.0,99.0 ]
     max_power_limit: 200.0
     safety_power: 100.0
-    burst_power: 150 #---------
+    burst_power: 170 #---------
     extra_power: 0 #--------
     standard_power: 100.0
     disable_cap_gyro_threshold: 0.1

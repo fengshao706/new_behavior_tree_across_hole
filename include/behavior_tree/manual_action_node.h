@@ -9,6 +9,8 @@
 #include "common/tools.h"
 #include "perception_layer.h"
 #include <behaviortree_cpp/action_node.h>
+#include <tf2/LinearMath/Matrix3x3.h>
+#include <tf2/LinearMath/Transform.h>
 
 namespace manual
 {
@@ -36,36 +38,44 @@ namespace manual
     BT::NodeStatus onRunning() override
     {
       ros::Time time = ros::Time::now();
+      const auto &dbus = subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message;
+      const bool is_rotate = std::abs(dbus.ch_r_y) > 0.01 || std::abs(dbus.ch_r_x) > 0.01;
       bool is_gyro, is_gyro_move;
 
-      if (std::abs(subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.wheel) > 0.01)
+      if (std::abs(dbus.wheel) > 0.01)
       {
         cmd_tools_.getSenders()->chassis_command_sender_->setMode(rm_msgs::ChassisCmd::RAW);
         is_gyro = true;
-        if (std::abs(subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_r_y) > 0.01 || std::abs(subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_r_x > 0.01))
-          is_gyro_move = true;
-        else
-          is_gyro_move = false;
+        is_gyro_move = is_rotate;
       }
-      else
+      else if (dbus.s_l == rm_msgs::DbusData::DOWN)
       {
+        cmd_tools_.getSenders()->chassis_command_sender_->getMsg()->command_source_frame = "base_link";
+        cmd_tools_.getSenders()->chassis_command_sender_->setMode(rm_msgs::ChassisCmd::RAW);
+        is_gyro = false;
+        is_gyro_move = false;
+      }else
+      {
+        cmd_tools_.getSenders()->chassis_command_sender_->setFollowSourceFrame("yaw");
+        cmd_tools_.getSenders()->chassis_command_sender_->getMsg()->command_source_frame = "yaw";
         cmd_tools_.getSenders()->chassis_command_sender_->setMode(rm_msgs::ChassisCmd::FOLLOW);
         is_gyro = false;
         is_gyro_move = false;
       }
       cmd_tools_.getSenders()->vel_2d_command_sender_->setAngularZVel(
-        (std::abs(subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_r_y) > 0.01 || std::abs(subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_r_x) > 0.01)
-          ? subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.wheel * gyro_rotate_reduction_
-          : subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.wheel * still_gyro_vel_);
+        is_rotate ? dbus.wheel * gyro_rotate_reduction_ : dbus.wheel * still_gyro_vel_);
+      if (dbus.s_l == rm_msgs::DbusData::DOWN)
+      {
+        cmd_tools_.getSenders()->vel_2d_command_sender_->setAngularZVel(-dbus.ch_l_x);
+      }
       cmd_tools_.getSenders()->vel_2d_command_sender_->setLinearXVel(is_gyro
-                                                     ? subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_r_y * gyro_move_reduction_
-                                                     : subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_r_y);
+                                                     ? dbus.ch_r_y * gyro_move_reduction_
+                                                     : dbus.ch_r_y);
       cmd_tools_.getSenders()->vel_2d_command_sender_->setLinearYVel(is_gyro
-                                                     ? -subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_r_x * gyro_move_reduction_
-                                                     : -subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_r_x);
+                                                     ? -dbus.ch_r_x * gyro_move_reduction_
+                                                     : -dbus.ch_r_x);
       cmd_tools_.getSenders()->chassis_command_sender_->power_limit_->updateState(rm_common::PowerLimit::BURST);
 
-      cmd_tools_.getSenders()->chassis_command_sender_->getMsg()->command_source_frame = "yaw";
       cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(time, is_gyro, is_gyro_move);
       cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(time);
       return BT::NodeStatus::RUNNING;
@@ -90,7 +100,7 @@ namespace manual
   class ManualSendGimbalCmd : public BT::StatefulActionNode
   {
   public:
-    ManualSendGimbalCmd(const std::string &name , const BT::NodeConfig &config , tools::CmdTools &cmd_tools , perception::Subscriber &subscriber ,perception::TfAccessor &tf_accessor) : StatefulActionNode(name , config) , cmd_tools_(cmd_tools), subscriber_(subscriber) ,tf_accessor_(tf_accessor)
+    ManualSendGimbalCmd(const std::string &name , const BT::NodeConfig &config , tools::CmdTools &cmd_tools, perception::Subscriber &subscriber ,perception::TfAccessor &tf_accessor) : StatefulActionNode(name , config) , cmd_tools_(cmd_tools) , subscriber_(subscriber) ,tf_accessor_(tf_accessor)
     {
 
     }
@@ -102,6 +112,16 @@ namespace manual
 
     BT::NodeStatus onRunning() override
     {
+      using frame = perception::TfAccessor::FrameId;
+      if (subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.s_l == rm_msgs::DbusData::DOWN)
+      {
+        cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->raw_pitch_pos = 0.0;
+        cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->raw_yaw_pos = 0.0;
+        cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->raw_base_yaw_pos = 0.0;
+        cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::RAW);
+        cmd_tools_.getSenders()->gimbal_command_sender_->sendCommand(ros::Time::now());
+        return BT::NodeStatus::RUNNING;
+      }
       geometry_msgs::TransformStamped pitch2yaw;
       try
       {
@@ -115,15 +135,15 @@ namespace manual
       quatToRPY(pitch2yaw.transform.rotation, roll_temp, pitch, yaw_temp);
 
       ros::Time time = ros::Time::now();
-      if (subscriber_.msgGetter<rm_msgs::TrackData>(perception::Subscriber::TopicId::TRACK_DATA).message.id == 0 || subscriber_.msgGetter<rm_msgs::ShootCmd>(perception::Subscriber::TopicId::SHOOT_CMD).message.mode == 0)
+      if (subscriber_.msgGetter<rm_msgs::TrackData>(perception::Subscriber::TopicId::TRACK_DATA).message.id == 0 || subscriber_.msgGetter<rm_msgs::ShootCmd>(perception::Subscriber::TopicId::SHOOT_CMD).message.mode == rm_msgs::ShootCmd::STOP)
       {
         double scale_pitch = 0.0;
-        if (cmd_tools_.getSenders()->base_pitch_command_sender_->getIsZipped() == false)
+        if (cmd_tools_.getSenders()->roll_command_sender_->getIsZipped() == false)
         {
           scale_pitch = -subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_l_y;
         }
-        cmd_tools_.setStackGimbalMode(rm_msgs::GimbalCmd::RATE);
-        cmd_tools_.setStackGimbalRate(-subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_l_x, -subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_l_x, scale_pitch);
+        cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::RATE);
+        cmd_tools_.getSenders()->gimbal_command_sender_->setRate(-subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_l_x, scale_pitch);
         if (cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->mode == rm_msgs::GimbalCmd::RATE)
           cmd_tools_.getSenders()->chassis_command_sender_->setFollowVelDes(
             cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->rate_yaw);
@@ -136,7 +156,7 @@ namespace manual
         cmd_tools_.getSenders()->gimbal_command_sender_->setBulletSpeed(
           cmd_tools_.getSenders()->shooter_command_sender_->getSpeed());
       }
-      cmd_tools_.sendStackGimbalCommand(time);
+      cmd_tools_.getSenders()->gimbal_command_sender_->sendCommand(ros::Time::now());
       return BT::NodeStatus::RUNNING;
     }
 
@@ -168,7 +188,7 @@ namespace manual
     {
       if (subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.s_l == rm_msgs::DbusData::UP)
       {
-        cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(false);
+        cmd_tools_.getSenders()->roll_command_sender_->setIsZipped(false);
         if (ros::Time::now() - last_time_ > ros::Duration(0.5))
         {
           cmd_tools_.getSenders()->shooter_command_sender_->setShootFrequency(rm_common::HeatLimit::LOW);
@@ -185,14 +205,14 @@ namespace manual
         if (subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.s_l == rm_msgs::DbusData::MID)
         {
           cmd_tools_.getSenders()->shooter_command_sender_->setMode(rm_msgs::ShootCmd::READY);
-          cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(false);
-          cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
+          cmd_tools_.getSenders()->roll_command_sender_->setIsZipped(false);
+          cmd_tools_.getSenders()->roll_command_sender_->sendCommand(ros::Time::now());
         }
         else
         {
           cmd_tools_.getSenders()->shooter_command_sender_->setMode(rm_msgs::ShootCmd::STOP);
-          cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(true);
-          cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
+          cmd_tools_.getSenders()->roll_command_sender_->setIsZipped(true);
+          cmd_tools_.getSenders()->roll_command_sender_->sendCommand(ros::Time::now());
         }
 
       }
@@ -205,7 +225,7 @@ namespace manual
     void onHalted() override
     {
       cmd_tools_.getSenders()->shooter_command_sender_->setZero();
-      cmd_tools_.getSenders()->base_pitch_command_sender_->setZero();
+      cmd_tools_.getSenders()->roll_command_sender_->setZero();
     }
 
   private:

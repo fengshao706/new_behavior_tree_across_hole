@@ -68,7 +68,7 @@
                           scan_range_circles="2"
                           pitch_inside_vel="2.3"
                           pitch_outside_vel="3.8"
-                          pitch_min="-0.5"
+                          pitch_min="-0.33"
                           pitch_max="0.01"
                           breach_thresholds="0.1"/>
           </Parallel>
@@ -80,10 +80,6 @@
                     need_supply="{need_supply}"
                     has_revived="{has_revived}"
                     confirm_respawn="{confirm_respawn}"/>
-      <RelieveWeakState need_supply="{need_supply}"
-                        need_supply_output="{need_supply}"
-                        robot_color="{robot_color}"
-                        is_track_lock_gimbal="{is_track_lock_gimbal}"/>
       <ReactiveParallel>
         <SubTree ID="gimbal_behavior"
                  _autoremap="true"/>
@@ -110,7 +106,7 @@
   <BehaviorTree ID="chassis_behavior">
     <ReactiveFallback>
       <ReactiveIfThenElse>
-        <IsSentryHpUrgent trigger_blood_return_hp="60"/>
+        <IsSentryHpUrgent trigger_blood_return_hp="80"/>
         <GotoReturnBloodArea is_need_get_bullet="{is_need_get_bullet}"
                              is_track_lock_gimbal="{is_track_lock_gimbal}"/>
         <AlwaysFailure/>
@@ -238,6 +234,7 @@
           <Sequence>
             <StartStateControllers/>
             <StartMainControllers/>
+            <AlignChassis/>
             <Parallel failure_count="1"
                       success_count="-1">
               <ManualSendChassisCmd/>
@@ -326,6 +323,8 @@
 
   <!-- Description of Node Models (used by Groot) -->
   <TreeNodesModel>
+    <Action ID="AlignChassis"
+            editable="true"/>
     <Action ID="AlignToRoadAreaYaw"
             editable="true">
       <input_port name="hole_line_yaws"
@@ -569,21 +568,6 @@
              editable="true"/>
     <Control ID="ReactiveParallel"
              editable="true"/>
-    <Action ID="RelieveWeakState"
-            editable="true">
-      <input_port name="need_supply"
-                  default="{need_supply}"
-                  type="bool"/>
-      <output_port name="need_supply_output"
-                   default="{need_supply}"
-                   type="bool"/>
-      <input_port name="robot_color"
-                  default="{robot_color}"
-                  type="std::string"/>
-      <input_port name="is_track_lock_gimbal"
-                  default="{is_track_lock_gimbal}"
-                  type="bool"/>
-    </Action>
     <Action ID="RemoteControlTurnOff"
             editable="true"/>
     <Action ID="ReviveIfDead"

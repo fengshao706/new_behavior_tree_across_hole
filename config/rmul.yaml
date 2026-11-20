@@ -234,10 +234,10 @@ rm_behavior_tree:
     power_gain: 0 #------------
     follow_source_frame: base_yaw
 
-  base_pitch:
-    topic: "/controllers/base_pitch_controller/command"
-    zipped_position: -0.05
-    unzipped_position: 0.6
+  roll:
+    topic: "/controllers/roll_controller/command"
+    zipped_position: -1.57
+    unzipped_position: 0.0
 
   vel:
     topic: "/cmd_vel"
@@ -353,7 +353,7 @@ rm_behavior_tree:
       - controllers/orientation_controller
       - controllers/shooter_controller
       - controllers/gimbal_controller
-      - controllers/base_pitch_controller
+      - controllers/roll_controller
     calibration_controllers:
       - controllers/trigger_calibration_controller
   # // gimbal_calibration - DISABLED: gimbal does not need calibration

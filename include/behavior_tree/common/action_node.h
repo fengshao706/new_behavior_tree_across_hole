@@ -12,6 +12,7 @@
 #include "common/dx_track_switch_caller.h"
 #include "common/invincible_detection.h"
 #include "common/posture_manager.h"
+#include <angles/angles.h>
 
 
 class StartMainControllers : public BT::SyncActionNode
@@ -179,12 +180,12 @@ public:
     cmd_tools_.getSenders()->gimbal_command_sender_->setZero();
     // cmd_tools_.union_cmd_sender_->double_barrel_cmd_sender_->setZero();
     cmd_tools_.getSenders()->shooter_command_sender_->setZero();
-    cmd_tools_.getSenders()->base_pitch_command_sender_->setZero();
+    cmd_tools_.getSenders()->roll_command_sender_->setZero();
     cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(now, false);
     cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(now);
     cmd_tools_.getSenders()->gimbal_command_sender_->sendCommand(now);
     cmd_tools_.getSenders()->shooter_command_sender_->sendCommand(now);
-    cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(now);
+    cmd_tools_.getSenders()->roll_command_sender_->sendCommand(now);
     navigation_tools_.getMbfClient()->cancelGoal();
     return BT::NodeStatus::SUCCESS;
   }
@@ -268,6 +269,8 @@ public:
       // idle 状态下不启动云台控制器，防止云台因 traj 初始值导致异常旋转
       controller_tools_.getControllerManager()->stopControllers(
           { "controllers/gimbal_controller"});
+      controller_tools_.getControllerManager()->stopControllers(
+          { "controllers/roll_controller"});
     }
     //视觉校准
     //planner_tools_.setGyroSpeed(0);//当前参数文件为0
@@ -275,8 +278,6 @@ public:
     cmd_tools_.getSenders()->chassis_command_sender_->setMode(rm_msgs::ChassisCmd::RAW);
     cmd_tools_.getSenders()->chassis_command_sender_->getMsg()->command_source_frame = "base_link";
     cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(ros::Time::now(), false);
-    cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(true);
-    cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
     cmd_tools_.getSenders()->shooter_command_sender_->setMode(rm_msgs::ShootCmd::STOP);
     cmd_tools_.getSenders()->shooter_command_sender_->sendCommand(ros::Time::now());
     rm_msgs::ManualToReferee manual_to_referee;
@@ -408,14 +409,19 @@ class ReviveIfDead : public BT::SyncActionNode
           setOutput("self_is_weak",true);//使用黑板向外传值
           setOutput("self_weak_until",now + ros::Duration(30.0));
         }
-        if (now - revival_time_ < ros::Duration(0.8))  // 复活后短暂等待+校准
+
+        if (now - revival_time_ < ros::Duration(3.0))
+        {
+          return BT::NodeStatus::FAILURE;
+        }
+
+        if (now - revival_time_ < ros::Duration(3.5))  // 复活后短暂等待
         {
           controller_tools_.startMainController();  // 重启主要控制器
           cmd_tools_.getSenders()->chassis_command_sender_->setMode(rm_msgs::ChassisCmd::RAW);
           cmd_tools_.getSenders()->chassis_command_sender_->getMsg()->command_source_frame =
               "base_link";                                                                 // 指定命令坐标系为base_link
           cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(now, false);  // 发送底盘命令
-          ROS_INFO_THROTTLE(0.5, "Calibrating...");
           return BT::NodeStatus::FAILURE;
         }
         is_dead_ = false;
@@ -481,9 +487,8 @@ public:
       return BT::NodeStatus::SUCCESS;
     }else
     {
-      cmd_tools_.getSenders()->base_pitch_command_sender_->setIsZipped(false);
-      cmd_tools_.getSenders()->base_pitch_command_sender_->sendCommand(ros::Time::now());
-      cmd_tools_.setZippedPitchHold(false, 0.0);
+      cmd_tools_.getSenders()->roll_command_sender_->setIsZipped(false);
+      cmd_tools_.getSenders()->roll_command_sender_->sendCommand(ros::Time::now());
       bool track_lock = false;
       getInput<bool>("is_track_lock_gimbal", track_lock);
       if (!track_lock)
@@ -1060,6 +1065,81 @@ private:
   static constexpr double kPublishPeriod{0.1};
   ros::Time last_publish_time_;
   perception::Publisher &publisher_;
+};
+
+class AlignChassis : public BT::StatefulActionNode
+{
+public:
+  AlignChassis(const std::string &name , const BT::NodeConfig &config , tools::CmdTools &cmd_tools , perception::TfAccessor &tf_accessor) : StatefulActionNode(name , config) , cmd_tools_(cmd_tools) , tf_accessor_(tf_accessor)
+  {
+
+  }
+
+  BT::NodeStatus onStart() override
+  {
+    onRunning();
+    return BT::NodeStatus::RUNNING;
+  }
+
+  BT::NodeStatus onRunning() override
+  {
+    using frame = perception::TfAccessor::FrameId;
+    double temp_roll{} , temp_pitch{} , yaw_pos{} , base_pos{} , roll_pos{} , dummy_yaw{};
+    try
+    {
+      quatToRPY(tf_accessor_.getTfTransform(frame::ODOM , frame::YAW).transform.rotation,temp_roll,temp_pitch,yaw_pos);
+      quatToRPY(tf_accessor_.getTfTransform(frame::ODOM , frame::BASE_LINK).transform.rotation,temp_roll,temp_pitch,base_pos);
+      quatToRPY(tf_accessor_.getTfTransform(frame::ODOM , frame::ROLL).transform.rotation,roll_pos,temp_pitch,dummy_yaw);
+    }
+    catch (const tf2::TransformException& ex)
+    {
+      ROS_WARN_THROTTLE(0.5, "[BT] AlignChassis can not get tf: %s", ex.what());
+      align_settle_start_time = ros::Time(0);
+      return BT::NodeStatus::RUNNING;
+    }
+
+    const bool roll_ready = std::fabs(roll_pos) < kRollTolerance;
+    const bool yaw_aligned = std::fabs(angles::shortest_angular_distance(yaw_pos,base_pos)) < kYawTolerance;
+
+    if (roll_ready && yaw_aligned)
+    {
+      if (align_settle_start_time.isZero())
+      {
+        align_settle_start_time = ros::Time::now();
+      }
+      if (ros::Time::now() - align_settle_start_time > ros::Duration(kSettleDuration))
+      {
+        align_settle_start_time = ros::Time(0);
+        return BT::NodeStatus::SUCCESS;
+      }
+    }
+    else
+    {
+      align_settle_start_time = ros::Time(0);
+    }
+
+    cmd_tools_.getSenders()->roll_command_sender_->setIsZipped(false);
+    cmd_tools_.getSenders()->roll_command_sender_->sendCommand(ros::Time::now());
+    cmd_tools_.getSenders()->chassis_command_sender_->setMode(rm_msgs::ChassisCmd::FOLLOW);
+    cmd_tools_.getSenders()->chassis_command_sender_->setFollowSourceFrame("yaw");
+    cmd_tools_.getSenders()->chassis_command_sender_->sendCommand(ros::Time::now());
+    return BT::NodeStatus::RUNNING;
+  }
+
+  void onHalted() override
+  {
+    cmd_tools_.getSenders()->roll_command_sender_->setZero();
+    cmd_tools_.getSenders()->chassis_command_sender_->setZero();
+    align_settle_start_time = ros::Time(0);
+  }
+
+private:
+  static constexpr double kYawTolerance{0.05};
+  static constexpr double kRollTolerance{0.05};
+  static constexpr double kSettleDuration{0.3};
+  tools::CmdTools &cmd_tools_;
+  perception::TfAccessor &tf_accessor_;
+  ros::Time align_settle_start_time{};
 };
 
 #endif //NEW_BEHAVIOR_TREE_ACTION_NODE_H

@@ -588,7 +588,7 @@ namespace condition_node
         return BT::NodeStatus::FAILURE;
       }
 
-      if (ros::Time::now() - last_inverse_time_ < ros::Duration(0.3))
+      if (ros::Time::now() - last_inverse_time_ < ros::Duration(0.5))
       {
         setOutput<bool>("is_track_lock_gimbal",true);
         return BT::NodeStatus::SUCCESS;
@@ -707,7 +707,12 @@ namespace condition_node
       const bool track_fresh = ros::Time::now() - track.stamp <= ros::Duration(1.0);
       if (track_id == 0 || !track_fresh)
       {
-        return BT::NodeStatus::FAILURE;
+        if (ros::Time::now() - last_track_time_ > ros::Duration(0.3))
+        {
+          return BT::NodeStatus::FAILURE;
+        }
+        setOutput<bool>("is_track_lock_gimbal",true);
+        return BT::NodeStatus::SUCCESS;
       }
 
       types::EnemyInvincibleTable enemy_table;
@@ -735,11 +740,13 @@ namespace condition_node
       }
 
       setOutput<bool>("is_track_lock_gimbal",true);
+      last_track_time_ = ros::Time::now();
       return BT::NodeStatus::SUCCESS;
     }
 
   private:
     perception::Subscriber& subscriber_;
+    ros::Time last_track_time_;
   };
 
   class IsPoseValid : public BT::ConditionNode

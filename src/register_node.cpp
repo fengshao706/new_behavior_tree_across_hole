@@ -174,6 +174,13 @@ namespace register_node
         return std::make_unique<PublishMessage>(name, config, publisher);
       });
 
+    factory.registerBuilder<AlignChassis>(
+      "AlignChassis",
+      [&cmd_tools, &tf_accessor](const std::string& name, const BT::NodeConfig& config)
+      {
+        return std::make_unique<AlignChassis>(name, config, cmd_tools, tf_accessor);
+      });
+
     // ==================== 1. 仅依赖黑板的云台控制节点 ====================
 
     factory.registerBuilder<gimbal::SetGimbalMode>(

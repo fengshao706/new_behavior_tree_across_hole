@@ -3,7 +3,7 @@
     <arg name="local_planner_type" default="$(env PLANNER_TYPE)" doc="local planner type [pid, teb]"/>
     <arg name="enable_controller_manager" default="true"/>
 
-    <rosparam file="$(find new_behavior_tree_across_hole)/config/rmul.yaml" command="load" />
+    <rosparam file="$(find new_behavior_tree_across_hole)/config/sentry3.yaml" command="load" />
     <rosparam file="$(find new_behavior_tree_across_hole)/config/area.yaml" command="load" ns="rm_behavior_tree" />
     <rosparam file="$(find rm_config)/config/rm_controllers/$(arg robot_type).yaml" command="load" />
 

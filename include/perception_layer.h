@@ -202,13 +202,15 @@ namespace perception{
     {
       MAP,
       BASE_LINK,
+      BASE_YAW,
       BACK_CAMERA_OPTICAL_FRAME,
       ODOM,
       YAW,
       PITCH,
       CAMERA_OPTICAL_FRAME,
       TRACK,
-      LIVOX
+      LIVOX,
+      ROLL
     };
 
     TfAccessor(ros::NodeHandle &bt_nh , Subscriber &subscriber);
@@ -229,12 +231,14 @@ namespace perception{
     const std::map<FrameId, std::string> frame_map = {
       {FrameId::MAP, "map"},
       {FrameId::BASE_LINK, "base_link"},
+      {FrameId::BASE_YAW,"base_yaw"},
       {FrameId::BACK_CAMERA_OPTICAL_FRAME, "back_camera_optical_frame"},
       {FrameId::ODOM, "odom"},
       {FrameId::YAW, "yaw"},
       {FrameId::PITCH, "pitch"},
       {FrameId::CAMERA_OPTICAL_FRAME, "camera_optical_frame"},
-      {FrameId::LIVOX, "livox_frame"}
+      {FrameId::LIVOX, "livox_frame"},
+      {FrameId::ROLL, "roll"}
     };
   };
 
