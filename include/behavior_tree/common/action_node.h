@@ -180,12 +180,10 @@ public:
     cmd_tools_.getSenders()->gimbal_command_sender_->setZero();
     // cmd_tools_.union_cmd_sender_->double_barrel_cmd_sender_->setZero();
     cmd_tools_.getSenders()->shooter_command_sender_->setZero();
-    cmd_tools_.getSenders()->roll_command_sender_->setZero();
     cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(now, false);
     cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(now);
     cmd_tools_.getSenders()->gimbal_command_sender_->sendCommand(now);
     cmd_tools_.getSenders()->shooter_command_sender_->sendCommand(now);
-    cmd_tools_.getSenders()->roll_command_sender_->sendCommand(now);
     navigation_tools_.getMbfClient()->cancelGoal();
     return BT::NodeStatus::SUCCESS;
   }
@@ -487,8 +485,6 @@ public:
       return BT::NodeStatus::SUCCESS;
     }else
     {
-      cmd_tools_.getSenders()->roll_command_sender_->setIsZipped(false);
-      cmd_tools_.getSenders()->roll_command_sender_->sendCommand(ros::Time::now());
       bool track_lock = false;
       getInput<bool>("is_track_lock_gimbal", track_lock);
       if (!track_lock)
@@ -1089,7 +1085,7 @@ public:
     {
       quatToRPY(tf_accessor_.getTfTransform(frame::ODOM , frame::YAW).transform.rotation,temp_roll,temp_pitch,yaw_pos);
       quatToRPY(tf_accessor_.getTfTransform(frame::ODOM , frame::BASE_LINK).transform.rotation,temp_roll,temp_pitch,base_pos);
-      quatToRPY(tf_accessor_.getTfTransform(frame::ODOM , frame::ROLL).transform.rotation,roll_pos,temp_pitch,dummy_yaw);
+      quatToRPY(tf_accessor_.getTfTransform(frame::BASE_LINK , frame::ROLL).transform.rotation,roll_pos,temp_pitch,dummy_yaw);
     }
     catch (const tf2::TransformException& ex)
     {
@@ -1118,8 +1114,11 @@ public:
       align_settle_start_time = ros::Time(0);
     }
 
-    cmd_tools_.getSenders()->roll_command_sender_->setIsZipped(false);
-    cmd_tools_.getSenders()->roll_command_sender_->sendCommand(ros::Time::now());
+    cmd_tools_.setRollZipped(false);
+    cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->rate_yaw = 0.0;
+    cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->rate_pitch = 0.0;
+    cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::RATE);
+    cmd_tools_.getSenders()->gimbal_command_sender_->sendCommand(ros::Time::now());
     cmd_tools_.getSenders()->chassis_command_sender_->setMode(rm_msgs::ChassisCmd::FOLLOW);
     cmd_tools_.getSenders()->chassis_command_sender_->setFollowSourceFrame("yaw");
     cmd_tools_.getSenders()->chassis_command_sender_->sendCommand(ros::Time::now());
@@ -1128,14 +1127,13 @@ public:
 
   void onHalted() override
   {
-    cmd_tools_.getSenders()->roll_command_sender_->setZero();
     cmd_tools_.getSenders()->chassis_command_sender_->setZero();
     align_settle_start_time = ros::Time(0);
   }
 
 private:
-  static constexpr double kYawTolerance{0.05};
-  static constexpr double kRollTolerance{0.05};
+  static constexpr double kYawTolerance{0.15};
+  static constexpr double kRollTolerance{0.15};
   static constexpr double kSettleDuration{0.3};
   tools::CmdTools &cmd_tools_;
   perception::TfAccessor &tf_accessor_;

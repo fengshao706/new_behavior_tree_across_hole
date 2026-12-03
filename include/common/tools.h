@@ -102,7 +102,6 @@ namespace tools
       std::unique_ptr<rm_common::GimbalCommandSender> gimbal_command_sender_;
       std::unique_ptr<rm_common::ShooterCommandSender> shooter_command_sender_;
       std::unique_ptr<rm_common::Vel2DCommandSender> vel_2d_command_sender_;
-      std::unique_ptr<rm_common::RollCommandSender> roll_command_sender_;
     };
 
     CmdTools(ros::NodeHandle& nh, BT::Blackboard& blackboard);
@@ -131,6 +130,12 @@ namespace tools
      * **/
     [[nodiscard]] double getZippedPitch() const;
 
+    [[nodiscard]] double getZippedRollPosition() const;
+
+    [[nodiscard]] bool isRollZipped() const;
+
+    void setRollZipped(bool zipped);
+
   private:
     std::unique_ptr<Senders> senders_;
     std::unique_ptr<dynamic_reconfigure::Client<global_planner::GlobalPlannerConfig>> dClient_;
@@ -147,6 +152,8 @@ namespace tools
 
     BT::Blackboard& blackboard_;
     double zipped_pitch_{0.0};
+    double zipped_roll_position_{0.0};
+    bool roll_zipped_{false};
     //  std::deque<std::pair<geometry_msgs::PoseStamped, geometry_msgs::PoseStamped>> goal_deque;
   };
 

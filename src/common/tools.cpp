@@ -17,10 +17,10 @@ namespace tools
     senders_->vel_2d_command_sender_ = std::make_unique<rm_common::Vel2DCommandSender>(vel_nh);
     ros::NodeHandle gimbal_nh(nh, "gimbal");
     senders_->gimbal_command_sender_ = std::make_unique<rm_common::GimbalCommandSender>(gimbal_nh);
+    if (!gimbal_nh.getParam("zipped_position", zipped_roll_position_))
+      ROS_ERROR("Gimbal zipped_position no defined (namespace: %s)", gimbal_nh.getNamespace().c_str());
     ros::NodeHandle shooter_nh(nh, "switcher");
     senders_->shooter_command_sender_ = std::make_unique<rm_common::ShooterCommandSender>(shooter_nh);
-    ros::NodeHandle roll_nh(nh, "roll");
-    senders_->roll_command_sender_ = std::make_unique<rm_common::RollCommandSender>(roll_nh);
     dClient_ = std::make_unique<dynamic_reconfigure::Client<global_planner::GlobalPlannerConfig>>(
       "/move_base_flex/GlobalPlanner");
 
@@ -99,6 +99,21 @@ namespace tools
   double CmdTools::getZippedPitch() const
   {
     return zipped_pitch_;
+  }
+
+  double CmdTools::getZippedRollPosition() const
+  {
+    return zipped_roll_position_;
+  }
+
+  bool CmdTools::isRollZipped() const
+  {
+    return roll_zipped_;
+  }
+
+  void CmdTools::setRollZipped(bool zipped)
+  {
+    roll_zipped_ = zipped;
   }
 
   PlannerTools::PlannerTools(ros::NodeHandle& bt_nh) : ServiceCallerBase<rm_msgs::SetLimitVel>(bt_nh, "/set_limit_vel"),
@@ -930,14 +945,14 @@ namespace tools
       cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::TRAJ);
     }else
     {
-      cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->raw_base_yaw_pos = 0.0;
-      cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->raw_yaw_pos = 0.0;
-      cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->raw_pitch_pos = 0.0;
-      cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::RAW);
+      cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->pose_base_yaw = 0.0;
+      cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->pose_yaw = 0.0;
+      cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->pose_pitch = 0.0;
+      cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->pose_roll = cmd_tools_.getZippedRollPosition();
+      cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::POSE);
     }
+    cmd_tools_.setRollZipped(zipped);
     cmd_tools_.getSenders()->gimbal_command_sender_->sendCommand(ros::Time::now());
-    cmd_tools_.getSenders()->roll_command_sender_->setIsZipped(zipped);
-    cmd_tools_.getSenders()->roll_command_sender_->sendCommand(ros::Time::now());
   }
 
   bool NavigationTools::isPointInPolygon(const geometry_msgs::Point& point,

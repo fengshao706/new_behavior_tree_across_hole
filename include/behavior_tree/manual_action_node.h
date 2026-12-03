@@ -115,13 +115,16 @@ namespace manual
       using frame = perception::TfAccessor::FrameId;
       if (subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.s_l == rm_msgs::DbusData::DOWN)
       {
-        cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->raw_pitch_pos = 0.0;
-        cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->raw_yaw_pos = 0.0;
-        cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->raw_base_yaw_pos = 0.0;
-        cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::RAW);
+        cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->pose_pitch = 0.0;
+        cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->pose_yaw = 0.0;
+        cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->pose_base_yaw = 0.0;
+        cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->pose_roll = cmd_tools_.getZippedRollPosition();
+        cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::POSE);
         cmd_tools_.getSenders()->gimbal_command_sender_->sendCommand(ros::Time::now());
+        cmd_tools_.setRollZipped(true);
         return BT::NodeStatus::RUNNING;
       }
+      cmd_tools_.setRollZipped(false);
       geometry_msgs::TransformStamped pitch2yaw;
       try
       {
@@ -138,7 +141,7 @@ namespace manual
       if (subscriber_.msgGetter<rm_msgs::TrackData>(perception::Subscriber::TopicId::TRACK_DATA).message.id == 0 || subscriber_.msgGetter<rm_msgs::ShootCmd>(perception::Subscriber::TopicId::SHOOT_CMD).message.mode == rm_msgs::ShootCmd::STOP)
       {
         double scale_pitch = 0.0;
-        if (cmd_tools_.getSenders()->roll_command_sender_->getIsZipped() == false)
+        if (!cmd_tools_.isRollZipped())
         {
           scale_pitch = -subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_l_y;
         }
@@ -188,7 +191,6 @@ namespace manual
     {
       if (subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.s_l == rm_msgs::DbusData::UP)
       {
-        cmd_tools_.getSenders()->roll_command_sender_->setIsZipped(false);
         if (ros::Time::now() - last_time_ > ros::Duration(0.5))
         {
           cmd_tools_.getSenders()->shooter_command_sender_->setShootFrequency(rm_common::HeatLimit::LOW);
@@ -205,14 +207,10 @@ namespace manual
         if (subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.s_l == rm_msgs::DbusData::MID)
         {
           cmd_tools_.getSenders()->shooter_command_sender_->setMode(rm_msgs::ShootCmd::READY);
-          cmd_tools_.getSenders()->roll_command_sender_->setIsZipped(false);
-          cmd_tools_.getSenders()->roll_command_sender_->sendCommand(ros::Time::now());
         }
         else
         {
           cmd_tools_.getSenders()->shooter_command_sender_->setMode(rm_msgs::ShootCmd::STOP);
-          cmd_tools_.getSenders()->roll_command_sender_->setIsZipped(true);
-          cmd_tools_.getSenders()->roll_command_sender_->sendCommand(ros::Time::now());
         }
 
       }
@@ -225,7 +223,6 @@ namespace manual
     void onHalted() override
     {
       cmd_tools_.getSenders()->shooter_command_sender_->setZero();
-      cmd_tools_.getSenders()->roll_command_sender_->setZero();
     }
 
   private:
