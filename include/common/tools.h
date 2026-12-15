@@ -341,8 +341,8 @@ namespace tools
       bool goal_sent{false};
     };
 
-    static constexpr double kHoleZippedDuration{0.3};
-    static constexpr double kHoleAlignSettleDuration{0.4};
+    static constexpr double kHoleZippedDuration{0.2};
+    static constexpr double kHoleAlignSettleDuration{0.3};
 
     bool checkMbfClientState();
 
@@ -412,7 +412,7 @@ namespace tools
     static constexpr double kChaseRechaseDistance{0.5};
     static constexpr double kChaseResidenceSec{1e9};
     ros::ServiceClient segment_crosses_obstacle_client_;
-    ros::ServiceClient set_minco_limit_client_;
+    ros::ServiceClient set_minco_time_weight_client_;
     service_processor::SearchEnablePoint::Response res_;
     PlannerTools& planner_tools_;
     GimbalTools& gimbal_tools_;

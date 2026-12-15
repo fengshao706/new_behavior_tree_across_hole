@@ -1,0 +1,438 @@
+rm_behavior_tree:
+  robot_type: "sentry"
+  init_gyro_state: false
+  minimap2map: [ 0,0,0 ] #----  已更改
+  enable_conduct_patrol: true
+  robot_color: "blue"
+
+  pose_sanity:
+    enable: true
+    map_frame: "map"
+    base_frame: "base_link"
+    # Effective valid map bounds in map frame. This is checked before BT area
+    # detection, so obviously corrupt localization such as x=-765 is rejected.
+    # Format: [min_x, max_x, min_y, max_y, min_z, max_z].
+    map_bounds: [ -100.0, 100.0, -100.0, 100.0, -10.0, 10.0 ]
+    bounds_margin: 0.5
+    max_jump_distance: 0.0
+    trigger_relocate: true
+
+  planner:
+    move_gyro_vel: 10.0
+    limit_vel: 0.8
+    default_limit_vel: 6.0
+    attack_remain_time: 10.0 #--------
+    slope_side_window: 0.6
+    default_side_window: 0.3
+    neutral_cost: 40  #------------
+    lethal_cost: 253  #-------------
+    road_area_align_yaw: 0.0
+    road_area_align_yaw_tolerance: 0.08
+    road_area_align_angular_vel: 2.0
+    road_area_align_timeout: 8.0   # 起伏路段区对齐超时，超时未对准则放弃返回 FAILURE
+
+  auto:
+    #hero(5),engineer(3->0),standard3(2<->4),standard4,standard5,outpost(5),sentry(0->3),base
+    # `[hero, engineer, standard3, standard4, standard5, outpost, sentry, base]`。
+    default_aim_priority: [ 5, 3, 2, 2, 2, 5, 1, 0 ] #--------
+    #    default_aim_priority: [ 0, 0, 0, 0, 0, 0, 0, 0 ]
+    attack_engineer_enable: true
+    attack_engineer_time_interval: [ 0.0, 420.0 ]
+    attack_outpost_enable: false
+    attack_outpost_time_interval: [ 50.0, 90.0 ]
+    game_total_time: 300.0
+    base_open_time_threshold: 15.0  #<30 HpReturnArea to CenterSentryPatrolArea
+    base_open_time_threshold_before_4min: 40.0
+    base_open_time_threshold_after_4min: 15.0
+    enemy_urgent_hp: 50
+    lost_track_tolerant_sec: 0.18
+    chasing_max_for_time: 5.0
+    avoid_drone_time: 30.0
+    stop_gyro_delay_time: 1.0
+    area_under_stair: [ "rolling_road_area","blue_outpost_area","red_outpost_area" ]
+    enable_delete_stair_wall: false
+    set_stair_wall_delay: 0.7
+    bake_home_high_hp_threshold: 300
+    back_home_low_hp_threshold: 50
+    k_meter: 25
+    attack_area: [ ]
+    defense_area: [ ]
+    moveing_area: [ ]
+    enable_capacitor_strategy: true
+
+#    hole_line_yaw: #half_points:第一个点为红色方半场,第二个点为蓝色方半场(选目标点+算对齐角); door_line:洞口红蓝两侧端面各两点(仅用于过洞相交判定)
+#      blue_hole_area:
+#        half_points: [ [ 5.248, 5.386 , 0.000 ], [ 2.707, 5.276, 0.000 ] ]
+#        door_line:
+#          red: [ [ 4.647, 5.825, 0.000 ], [ 4.655, 4.951, 0.000 ] ] #需按洞口红方端面实测替换
+#          blue: [ [ 3.936, 5.770, 0.000 ], [ 3.939, 4.951, 0.000 ] ] #需按洞口蓝方端面实测替换
+#
+#      red_hole_area:
+#        half_points: [ [ 7.253, 3.442 , 0.000 ], [ 7.230, 5.044, 0.000 ] ]
+#        door_line:
+#          red: [ [ 6.840, 4.145, 0.000 ], [ 7.617, 4.148, 0.000 ] ] #需按洞口红方端面实测替换
+#          blue: [ [ 6.847, 4.560, 0.000 ], [ 7.607, 4.561, 0.000 ] ] #需按洞口蓝方端面实测替换
+
+    hole_line_yaw: #half_points:第一个点为红色方半场,第二个点为蓝色方半场(选目标点+算对齐角); door_line:洞口红蓝两侧端面各两点(仅用于过洞相交判定)
+      blue_hole_1:
+        half_points: [ [ 18.867, 14.751 , 0.000 ], [ 18.894, 11.151, 0.000 ] ]
+        door_line:
+          red: [ [ 18.472, 13.466, 0.000 ], [ 19.253, 13.488, 0.000 ] ] #需按洞口红方端面实测替换
+          blue: [ [ 18.482, 13.105, 0.000 ], [ 19.257, 13.115, 0.000 ] ] #需按洞口蓝方端面实测替换
+
+      blue_hole_2: #half_points:第一个点为红色方半场,第二个点为蓝色方半场(选目标点+算对齐角); door_line:洞口红蓝两侧端面各两点(仅用于过洞相交判定)
+        half_points: [ [ 12.039, 2.260 , 0.000 ], [ 16.568, 2.219, 0.000 ] ]
+        door_line:
+          red: [ [ 14.870, 2.483, 0.000 ], [ 14.867, 1.742, 0.000 ] ] #需按洞口红方端面实测替换
+          blue: [ [ 15.328, 2.473, 0.000 ], [ 15.331, 1.745, 0.000 ] ] #需按洞口蓝方端面实测替换
+
+      blue_hole_3: #half_points:第一个点为红色方半场,第二个点为蓝色方半场(选目标点+算对齐角); door_line:洞口红蓝两侧端面各两点(仅用于过洞相交判定)
+        half_points: [ [ 12.798, 1.121 , 0.000 ], [ 15.738, 1.111, 0.000 ] ]
+        door_line:
+          red: [ [ 13.931, 1.485, 0.000 ], [ 13.921, 0.729, 0.000 ] ] #需按洞口红方端面实测替换
+          blue: [ [ 14.379, 1.478, 0.000 ], [ 14.379, 0.747, 0.000 ] ] #需按洞口蓝方端面实测替换
+
+      red_hole_1: #half_points:第一个点为红色方半场,第二个点为蓝色方半场(选目标点+算对齐角); door_line:洞口红蓝两侧端面各两点(仅用于过洞相交判定)
+        half_points: [ [ 9.496, 4.772 , 0.000 ], [ 9.574, 1.210, 0.000 ] ]
+        door_line:
+          red: [ [ 9.120, 2.849, 0.000 ], [ 9.873, 2.855, 0.000 ] ] #需按洞口红方端面实测替换
+          blue: [ [ 9.134, 2.687, 0.000 ], [ 9.865, 2.679, 0.000 ] ] #需按洞口蓝方端面实测替换
+
+      red_hole_2: #half_points:第一个点为红色方半场,第二个点为蓝色方半场(选目标点+算对齐角); door_line:洞口红蓝两侧端面各两点(仅用于过洞相交判定)
+        half_points: [ [ 12.047, 14.035 , 0.000 ], [ 16.365, 14.016, 0.000 ] ]
+        door_line:
+          red: [ [ 13.026, 14.366, 0.000 ], [ 13.018, 13.647, 0.000 ] ] #需按洞口红方端面实测替换
+          blue: [ [ 13.481, 14.385, 0.000 ], [ 13.477, 13.651, 0.000 ] ] #需按洞口蓝方端面实测替换
+
+      red_hole_3: #half_points:第一个点为红色方半场,第二个点为蓝色方半场(选目标点+算对齐角); door_line:洞口红蓝两侧端面各两点(仅用于过洞相交判定)
+        half_points: [ [ 12.660, 15.040 , 0.000 ], [ 16.043, 15.031, 0.000 ] ]
+        door_line:
+          red: [ [ 13.979, 15.383, 0.000 ], [ 13.979, 14.633, 0.000 ] ] #需按洞口红方端面实测替换
+          blue: [ [ 14.430, 15.387, 0.000 ], [ 14.439, 14.638, 0.000 ] ] #需按洞口蓝方端面实测替换
+
+
+    stair_and_slope:
+      blue_stair_area:
+        lines: [
+          [ 7.799, 6.363, 0.000 ,6.819, 4.995, 0.000 ]
+        ]
+        virtual_walls: [
+          [ 7.799, 6.363, 0.000 ,6.819, 4.995, 0.000, 1 ],
+          [ 6.911, 4.987,0.0,7.872, 6.339,0.0,2 ]
+        ]
+      blue_R3_area:
+        lines: [
+          [ -3.546, 2.863, 0.000,-1.439, 2.939, 0.000 ]
+        ]
+        virtual_walls: [
+        ]
+      red_stair_area:
+        lines: [
+          [ 8.201, -5.150, 0.000 ,7.437, -6.422, 0.000 ]
+        ]
+        virtual_walls: [
+          [ 8.201, -5.150, 0.000 ,7.437, -6.422, 0.000, 3 ],
+          [ 8.074, -5.095, 0.000,7.300, -6.346, 0.000,4 ]
+        ]
+      red_R3_area:
+        lines: [
+          [ 16.526, -3.013, 0.0 ,18.583, -2.978, 0.0 ]
+        ]
+        virtual_walls: [
+        ]
+
+    patrols:
+      middle_area:
+        sequential_patrol_enable: true
+        residence_time_at_one_point: 1.0
+        name: [ "middle_area" ]
+
+      own_supply_area:
+        sequential_patrol_enable: true
+        residence_time_at_one_point: 1.0
+        name: [ "own_supply_area" ]
+
+      own_attack_mid_robot_area:
+        sequential_patrol_enable: true
+        residence_time_at_one_point: 3.0
+        name: [ "own_attack_mid_robot_area" ]
+
+      own_protect_mid_robot_area:
+        sequential_patrol_enable: true
+        residence_time_at_one_point: 1.0
+        name: [ "own_protect_mid_robot_area" ]
+
+      test_two_point_patrol_area:
+        sequential_patrol_enable: true
+        residence_time_at_one_point: 1.5
+        name: [ "test_two_point_patrol_area" ]
+
+
+
+      base_defense_area:
+        sequential_patrol_enable: true
+        residence_time_at_one_point: 5.0
+        name: [ "test_origin" ]
+      #        name: [ "blue_center_sentry_patrol_area" ]
+
+      blood_return_area:
+        sequential_patrol_enable: false
+        residence_time_at_one_point: 5.0
+        name: [ "test_origin" ]
+      #        name: [ "blue_supply_area" ]
+
+      hole_up_area:
+        sequential_patrol_enable: true
+        residence_time_at_one_point: 300.0
+        name: [ "test_origin" ]
+      #        name: [ "blue_hole_up_points" ]
+
+      attack_enemy_outpost_area:
+        sequential_patrol_enable: true
+        residence_time_at_one_point: 5.0
+        name: [ "test_origin" ]
+      #        name: [ "red_outpost_area" ]
+
+      abnormal_back_home_area:
+        sequential_patrol_enable: true
+        residence_time_at_one_point: 720.0
+        name: [ "test_origin" ]
+      #        name: [ "blue_center_sentry_patrol_area" ]
+
+      after_reviving_patrol_area:
+        sequential_patrol_enable: false
+        residence_time_at_one_point: 5.0
+        name: [ "test_origin" ]
+      #        name: [ "red_outpost_area","rolling_road_area","attack_red_positive_area" ]
+
+      attack_enemy_base_area:
+        sequential_patrol_enable: true
+        residence_time_at_one_point: 10.0
+        name: [ "test_origin" ]
+    #        name: [ "red_base_area" ]t
+
+    standby_velocity: [ 1.4, 2.3, 2.0 ] # [scale, period, bias] 小陀螺速度曲线: -scale*|sin(2*pi*t/period)|^5 + bias
+    move_gyro_speed: 8.0 # 移动中小陀螺转速，patrol(move_need_gyro=true) 时传给 planner_tools_.setGyroSpeed 的入参
+    invincible_check: [ 10.0, 0.2 ,3.0, 100 ] #normal_invincible_continue_time,invincible_check_threshold,money_invincible_continue_time,money_revive_hp
+    enable_enemy_revive_invincible_detection: true
+    own_control_area_hold_sec: 1.0
+
+  chassis_behavior:
+    test_patrol:
+      enable: false
+      patrol_area_name: "test_two_point_patrol_area"
+      planner_limit_vel: 1.2
+      gyro_speed: 6.0
+      gyro_during_patrol_enable: true
+    chase_restricted_zones:
+      - name: "red_supply_area"
+        is_target_area: true
+        begin_time: 0
+        end_time: 300
+
+      - name: "blue_supply_area"
+        is_target_area: true
+        begin_time: 0
+        end_time: 300
+
+      - name: "red_hole_area"
+        is_target_area: true
+        begin_time: 0
+        end_time: 300
+
+      - name: "red_hole_area"
+        is_target_area: false
+        begin_time: 0
+        end_time: 300
+
+      - name: "blue_hole_area"
+        is_target_area: true
+        begin_time: 0
+        end_time: 300
+
+      - name: "blue_hole_area"
+        is_target_area: false
+        begin_time: 0
+        end_time: 300
+
+    enable_chase: true
+    still_gyro_enable: true
+    trigger_blood_return_hp: 300
+    trigger_blood_return_hp_without_buff: 330
+    trigger_run_away_outpost_hp: 310
+    trigger_ban_chase_outpost_hp: 320
+    #    own_half_area: [ "blue_base_area","blue_outpost_area","blue_center_sentry_patrol_area","blue_small_resource_island_area" ]
+    own_half_area: [ "red_base_area","red_outpost_area","red_center_sentry_patrol_area","red_small_resource_island_area" ]
+    max_planning_period: 30.0   #已将double type去除
+    stand_at_conduct_point_sec: 10.0
+    chase_freq: 15.0
+    chase_distance: 2.0
+    chase_tolerance: 0.5
+
+  gimbal_behavior:
+    slope_zones: [ ]
+    lidar_towards_front_enable: false
+    gimbal_inverse_sec: 2.0
+    aim_per_point_sec: 0.5
+    fan_aim_sec: 8.0
+    yaw_slow_round:
+      yaw_vel: -7.0
+      scan_range_circles: 2
+      pitch_inside_vel: 4.5
+      pitch_outside_vel: 5.8
+      pitch_min: -0.26
+      pitch_max: 0.33
+      breach_thresholds: 0.1
+    blue_outpost_positions: [
+      [ 4.554, -5.053, 0.95 ],
+      [ 4.554, -5.053, 0.75 ],
+      [ 4.554, -5.053, 1.15 ],
+      [ 5.365, -4.569, 0.95 ],
+      [ 5.365, -4.569, 0.75 ],
+      [ 5.365, -4.569, 1.15 ],
+      [ 3.841, -5.562, 0.95 ],
+      [ 3.841, -5.562, 0.75 ],
+      [ 3.841, -5.562, 1.15 ]
+    ]
+    red_outpost_positions: [
+      [ 10.327, 5.035, 0.95 ],
+      [ 10.327, 5.035, 0.75 ],
+      [ 10.327, 5.035, 1.15 ],
+      [ 9.956, 4.158, 0.95 ],
+      [ 9.956, 4.158, 0.75 ],
+      [ 9.956, 4.158, 1.15 ],
+      [ 10.238, 5.916, 0.95 ],
+      [ 10.238, 5.916, 0.75 ],
+      [ 10.238, 5.916, 1.15 ]
+    ]
+    red_base_positions:
+      [
+        [ 19.713, -0.121, 0.25 ],
+        [ 19.713, -0.121, 0.35 ],
+        [ 19.713, -0.121, 0.45 ],
+        [ 19.806, -0.685, 0.25 ],
+        [ 19.806, -0.685, 0.35 ],
+        [ 19.806, -0.685, 0.45 ],
+        [ 19.644, 0.613, 0.25 ],
+        [ 19.644, 0.613, 0.35 ],
+        [ 19.644, 0.613, 0.45 ]
+      ]
+    blue_base_positions:
+      [
+        [ -4.658, -0.018, 0.25 ],
+        [ -4.658, -0.018, 0.35 ],
+        [ -4.658, -0.018, 0.45 ],
+        [ -4.658, -0.018, 0.25 ],
+        [ -4.658, -0.018, 0.35 ],
+        [ -4.658, -0.018, 0.45 ],
+        [ -4.824, 0.889, 0.25 ],
+        [ -4.824, 0.889, 0.35 ],
+        [ -4.824, 0.889, 0.45 ]
+      ]
+
+  yaw:
+    pid: { p: 1.0, i: 0.15, d: 0.0, i_max: 0.1, i_min: -0.1, antiwindup: true, publish_state: false }
+    acc: 5.0
+    gimbal_vel_coeff: [ 0.7, 0.2 ] #normal,slow
+
+  pitch:
+    acc: 1.5
+    pitch_vel_coeff: 0.5
+    min_pitch_angle: -0.34906585
+    max_pitch_angle: 0.6981317
+    zipped_pitch: 0.0 #折叠时的pitch位置
+
+  chassis:
+    topic: "/cmd_chassis"
+    accel_x:
+      - [ 50.0,99.0 ]
+    accel_y:
+      - [ 50.0,99.0 ]
+    accel_z:
+      - [ 50.0,99.0 ]
+    max_power_limit: 350.0
+    safety_power: 350.0
+    burst_power: 170 #---------
+    extra_power: 0 #--------
+    standard_power: 350.0
+    disable_cap_gyro_threshold: 0.1
+    enable_cap_gyro_threshold: 0.2
+    disable_use_cap_threshold: 0.1
+    enable_use_cap_threshold: 0.2
+    is_new_capacitor: false  #---------
+    capacitor_threshold: 0.1 #---------
+    charge_power: 0 #---------
+    buffer_threshold: 10 #-----------
+    total_burst_time: 5
+    power_gain: 0 #------------
+    follow_source_frame: base_yaw
+
+  vel:
+    topic: "/cmd_vel"
+    power_limit_topic: "/cmd_chassis"
+    max_linear_x:
+      - [ 150.0,3.14 ]
+    max_linear_y:
+      - [ 150.0,3.14 ]
+    max_angular_z:
+      - [ 150.0,6.7 ]
+    gyro_move_reduction: 1.0
+    gyro_rotate_reduction: 0.7
+    still_gyro_vel: 5.0
+
+  gimbal:
+    topic: "/controllers/gimbal_controller/command"
+    max_yaw_vel: 4.0
+    max_pitch_vel: 1.0
+    track_timeout: 0.5
+    zipped_position: 1.5
+    unzipped_position: 0.0
+    target_cost_function:
+      k_pos: 1.0
+      k_vel: 1.0
+      k_hp: 1.0
+      k_freq: 1.0
+      timeout: 0.05
+  switcher:
+    topic: "/controllers/shooter_controller/command"
+    auto_wheel_speed: true
+    target_acceleration_tolerance: 99.0
+    track_armor_error_tolerance: 0.12
+    track_buff_error_tolerance: 0.05
+    speed_30m_per_speed: 23.5
+    wheel_speed_30: 720.0
+    speed_oscillation: 1.0
+    max_track_target_vel: 12.0
+    heat_limit:
+      low_shoot_frequency: 5
+      high_shoot_frequency: 16
+      burst_shoot_frequency: 20
+      minimal_shoot_frequency: 1.25
+      safe_shoot_frequency: 1
+      heat_coeff: 5.0
+      use_local_heat: true
+      local_heat_protect_threshold: 30
+      type: "ID1_17MM"
+
+  detection_switch:
+    fail_limit: 10
+    service_name: "/Processor/status_switch"
+  controllers_list:
+    state_controllers:
+      - controllers/joint_state_controller
+      - controllers/robot_state_controller
+    main_controllers:
+      - controllers/chassis_controller
+      - controllers/orientation_controller
+      - controllers/shooter_controller
+      - controllers/gimbal_controller
+    calibration_controllers:
+      - controllers/trigger_calibration_controller
+  # // gimbal_calibration - DISABLED: gimbal does not need calibration
+  shooter_calibration:
+    - start_controllers:
+        - controllers/trigger_calibration_controller
+      stop_controllers:
+        - controllers/shooter_controller
+      services_name:
+        - /controllers/trigger_calibration_controller/is_calibrated

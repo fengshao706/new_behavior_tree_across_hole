@@ -77,8 +77,8 @@ rm_behavior_tree:
       blue_hole_area:
         half_points: [ [ 7.640, -3.330 , 0.000 ], [ 9.910, -3.330, 0.000 ] ]
         door_line:
-          red: [ [ 8.236, -2.835, 0.000 ], [ 8.236, -3.644, 0.000 ] ] #需按洞口红方端面实测替换
-          blue: [ [ 9.414, -2.858, 0.000 ], [ 9.414, -3.644, 0.000 ] ] #需按洞口蓝方端面实测替换
+          red: [ [ 8.573, -2.851, 0.000 ], [ 8.580, -3.646, 0.000 ] ] #需按洞口红方端面实测替换
+          blue: [ [ 9.081, -2.851, 0.000 ], [ 9.089, -3.643, 0.000 ] ] #需按洞口蓝方端面实测替换
 
 
     stair_and_slope:
@@ -182,7 +182,7 @@ rm_behavior_tree:
     #        name: [ "red_base_area" ]t
 
     standby_velocity: [ 1.4, 2.3, 2.0 ] # [scale, period, bias] 小陀螺速度曲线: -scale*|sin(2*pi*t/period)|^5 + bias
-    move_gyro_speed: 4.0 # 移动中小陀螺转速，patrol(move_need_gyro=true) 时传给 planner_tools_.setGyroSpeed 的入参
+    move_gyro_speed: 8.0 # 移动中小陀螺转速，patrol(move_need_gyro=true) 时传给 planner_tools_.setGyroSpeed 的入参
     invincible_check: [ 10.0, 0.2 ,3.0, 100 ] #normal_invincible_continue_time,invincible_check_threshold,money_invincible_continue_time,money_revive_hp
     enable_enemy_revive_invincible_detection: true
     own_control_area_hold_sec: 1.0
@@ -250,8 +250,8 @@ rm_behavior_tree:
       scan_range_circles: 2
       pitch_inside_vel: 4.5
       pitch_outside_vel: 5.8
-      pitch_min: -0.33
-      pitch_max: 0.01
+      pitch_min: -0.26
+      pitch_max: 0.33
       breach_thresholds: 0.1
     blue_outpost_positions: [
       [ 4.554, -5.053, 0.95 ],
@@ -308,8 +308,8 @@ rm_behavior_tree:
   pitch:
     acc: 1.5
     pitch_vel_coeff: 0.5
-    min_pitch_angle: -0.56
-    max_pitch_angle: 0.1
+    min_pitch_angle: -0.34906585
+    max_pitch_angle: 0.6981317
     zipped_pitch: 0.0 #折叠时的pitch位置
 
   chassis:
@@ -320,11 +320,11 @@ rm_behavior_tree:
       - [ 50.0,99.0 ]
     accel_z:
       - [ 50.0,99.0 ]
-    max_power_limit: 300.0
-    safety_power: 300.0
+    max_power_limit: 350.0
+    safety_power: 350.0
     burst_power: 170 #---------
     extra_power: 0 #--------
-    standard_power: 300.0
+    standard_power: 350.0
     disable_cap_gyro_threshold: 0.1
     enable_cap_gyro_threshold: 0.2
     disable_use_cap_threshold: 0.1

@@ -3,8 +3,8 @@
     <arg name="local_planner_type" default="$(env PLANNER_TYPE)" doc="local planner type [pid, teb]"/>
     <arg name="enable_controller_manager" default="true"/>
 
-    <rosparam file="$(find new_behavior_tree_across_hole)/config/sentry3.yaml" command="load" />
-    <rosparam file="$(find new_behavior_tree_across_hole)/config/area.yaml" command="load" ns="rm_behavior_tree" />
+    <rosparam file="$(find new_behavior_tree_across_hole)/config/jelly_sentry2_rmuc2027.yaml" command="load" />
+    <rosparam file="$(find new_behavior_tree_across_hole)/config/rmuc2027_areas.yaml" command="load" ns="rm_behavior_tree" />
     <rosparam file="$(find rm_config)/config/rm_controllers/$(arg robot_type).yaml" command="load" />
 
     <node pkg="new_behavior_tree_across_hole" type="new_behavior_tree_across_hole" name="new_behavior_tree_across_hole" output="screen" required="false"

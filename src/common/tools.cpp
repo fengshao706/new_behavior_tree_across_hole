@@ -289,11 +289,11 @@ namespace tools
   {
     mbf_client_ = std::make_unique<actionlib::SimpleActionClient<mbf_msgs::MoveBaseAction>>(
       "/move_base_flex/move_base", true);
-    chassis_align_pid_ = control_toolbox::Pid(4, 0, 0.2, 0, 0);
+    chassis_align_pid_ = control_toolbox::Pid(6, 0, 0.2, 0, 0);
     last_align_time_ = ros::Time(0);
     segment_crosses_obstacle_client_ = bt_nh.serviceClient<dx_map_server::SegmentCrossesObstacle>(
       "/dx_map_server/segment_crosses_obstacle");
-    set_minco_limit_client_ = bt_nh.serviceClient<rm_msgs::SetMincoLimits>("/move_base_flex/DxGlobalPlanner/set_minco_limits");
+    set_minco_time_weight_client_ = bt_nh.serviceClient<rm_msgs::SetMincoLimits>("/move_base_flex/DxGlobalPlanner/set_minco_limits");
     if (!blackboard_.get<double>("max_planning_period", max_planning_period_))
     {
       ROS_ERROR("BT can not access key name [max_planning_period] in NavigationTools , default value is 30.0");
@@ -575,11 +575,9 @@ namespace tools
     has_determined_goal_ = false;
     if (hole_mission_.state != HoleCrossState::IDLE)
     {
-      rm_msgs::SetMincoLimits set_minco_limits;
-      set_minco_limits.request.max_vel = 2.5;
-      set_minco_limits.request.max_acc = 5.0;
-      set_minco_limits.request.use_yaml = true;
-      set_minco_limit_client_.call(set_minco_limits);
+      rm_msgs::SetMincoLimits set_minco_time_weight;
+      set_minco_time_weight.request.use_yaml = true;
+      set_minco_time_weight_client_.call(set_minco_time_weight);
     }
     hole_mission_ = HoleMission{};
     blackboard_.set<bool>("is_mission_lock_gimbal", false);
@@ -589,11 +587,9 @@ namespace tools
   {
     if (hole_mission_.state != HoleCrossState::IDLE)
     {
-      rm_msgs::SetMincoLimits set_minco_limits;
-      set_minco_limits.request.max_vel = 2.5;
-      set_minco_limits.request.max_acc = 5.0;
-      set_minco_limits.request.use_yaml = true;
-      set_minco_limit_client_.call(set_minco_limits);
+      rm_msgs::SetMincoLimits set_minco_time_weight;
+      set_minco_time_weight.request.use_yaml = true;
+      set_minco_time_weight_client_.call(set_minco_time_weight);
       applyRollZipped(false);
     }
     planner_tools_.setYawHold(false);
@@ -742,11 +738,9 @@ namespace tools
           {
             hole_mission_.state = HoleCrossState::UNZIP;
             planner_tools_.setYawHold(false); //穿洞段结束，解除航向锁定
-            rm_msgs::SetMincoLimits set_minco_limits;
-            set_minco_limits.request.max_vel = 2.5;
-            set_minco_limits.request.max_acc = 5.0;
-            set_minco_limits.request.use_yaml = true;
-            set_minco_limit_client_.call(set_minco_limits);
+            rm_msgs::SetMincoLimits set_minco_time_weight;
+            set_minco_time_weight.request.use_yaml = true;
+            set_minco_time_weight_client_.call(set_minco_time_weight);
           }
           hole_mission_.state_enter_time = now;
           break;
@@ -757,11 +751,9 @@ namespace tools
           getMbfClient()->cancelGoal();
           planner_tools_.setYawHold(false);
           applyRollZipped(false);
-          rm_msgs::SetMincoLimits set_minco_limits;
-          set_minco_limits.request.max_vel = 2.5;
-          set_minco_limits.request.max_acc = 5.0;
-          set_minco_limits.request.use_yaml = true;
-          set_minco_limit_client_.call(set_minco_limits);
+          rm_msgs::SetMincoLimits set_minco_time_weight;
+          set_minco_time_weight.request.use_yaml = true;
+          set_minco_time_weight_client_.call(set_minco_time_weight);
           releasePatrolState();
           hole_mission_ = HoleMission{};
           break;
@@ -829,11 +821,10 @@ namespace tools
             ROS_INFO("[hole] align settled yaw_err=%.3f gimbal_err=%.3f", yaw_error, gimbal_yaw_error);
             hole_mission_.state = HoleCrossState::ZIP;
             hole_mission_.state_enter_time = now;
-            rm_msgs::SetMincoLimits set_minco_limits;
-            set_minco_limits.request.max_vel = 10.0;
-            set_minco_limits.request.max_acc = 20.0;
-            set_minco_limits.request.use_yaml = false;
-            set_minco_limit_client_.call(set_minco_limits);
+            rm_msgs::SetMincoLimits set_minco_time_weight;
+            set_minco_time_weight.request.time_weight = 8000.0;
+            set_minco_time_weight.request.use_yaml = false;
+            set_minco_time_weight_client_.call(set_minco_time_weight);
           }
           break;
         }
@@ -846,11 +837,9 @@ namespace tools
           cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(now, true);
           cmd_tools_.getSenders()->vel_2d_command_sender_->sendCommand(now);
           applyRollZipped(false);
-          rm_msgs::SetMincoLimits set_minco_limits;
-          set_minco_limits.request.max_vel = 2.5;
-          set_minco_limits.request.max_acc = 5.0;
-          set_minco_limits.request.use_yaml = true;
-          set_minco_limit_client_.call(set_minco_limits);
+          rm_msgs::SetMincoLimits set_minco_time_weight;
+          set_minco_time_weight.request.use_yaml = true;
+          set_minco_time_weight_client_.call(set_minco_time_weight);
           releasePatrolState();
           hole_mission_ = HoleMission{};
           break;
@@ -894,7 +883,7 @@ namespace tools
     case HoleCrossState::UNZIP:
       {
         applyRollZipped(false);
-        if (elapsed > 0.1)
+        if (elapsed > 0.05)
         {
           ROS_INFO("[hole] mission done");
           releasePatrolState();
@@ -912,7 +901,7 @@ namespace tools
   bool NavigationTools::holeGoalReached(const geometry_msgs::PoseStamped& goal)
   {
     double pre_hole_reach_tolerance = 0.1;
-    double post_hole_reach_tolerance = 0.35;
+    double post_hole_reach_tolerance = 0.6;
     if (patrol_state_ == PatrolState::REACHED)
     {
       return true;
