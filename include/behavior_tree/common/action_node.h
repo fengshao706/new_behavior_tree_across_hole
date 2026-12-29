@@ -537,7 +537,6 @@ public:
     const bool shooter_ok = setShooterMode();
     if (!shooter_ok) return BT::NodeStatus::FAILURE;
 
-    // 三个模式都设置成功后再统一发送，保证发布生效
     cmd_tools_.getSenders()->chassis_command_sender_->sendChassisCommand(ros::Time::now(), false);
     cmd_tools_.getSenders()->gimbal_command_sender_->sendCommand(ros::Time::now());
     cmd_tools_.getSenders()->shooter_command_sender_->checkError(ros::Time::now());
@@ -1080,12 +1079,16 @@ public:
   BT::NodeStatus onRunning() override
   {
     using frame = perception::TfAccessor::FrameId;
-    double temp_roll{} , temp_pitch{} , yaw_pos{} , base_pos{} , roll_pos{} , dummy_yaw{};
+    if (cmd_tools_.getIsZipped() == true)
+    {
+      cmd_tools_.setRollUnzipped();
+      return BT::NodeStatus::RUNNING;
+    }
+    double temp_roll{} , temp_pitch{} , yaw_pos{} , base_pos{};
     try
     {
       quatToRPY(tf_accessor_.getTfTransform(frame::ODOM , frame::YAW).transform.rotation,temp_roll,temp_pitch,yaw_pos);
       quatToRPY(tf_accessor_.getTfTransform(frame::ODOM , frame::BASE_LINK).transform.rotation,temp_roll,temp_pitch,base_pos);
-      quatToRPY(tf_accessor_.getTfTransform(frame::BASE_LINK , frame::ROLL).transform.rotation,roll_pos,temp_pitch,dummy_yaw);
     }
     catch (const tf2::TransformException& ex)
     {
@@ -1093,11 +1096,9 @@ public:
       align_settle_start_time = ros::Time(0);
       return BT::NodeStatus::RUNNING;
     }
-
-    const bool roll_ready = std::fabs(roll_pos) < kRollTolerance;
     const bool yaw_aligned = std::fabs(angles::shortest_angular_distance(yaw_pos,base_pos)) < kYawTolerance;
 
-    if (roll_ready && yaw_aligned)
+    if (yaw_aligned)
     {
       if (align_settle_start_time.isZero())
       {
@@ -1114,7 +1115,6 @@ public:
       align_settle_start_time = ros::Time(0);
     }
 
-    cmd_tools_.setRollZipped(false);
     cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->rate_yaw = 0.0;
     cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->rate_pitch = 0.0;
     cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::RATE);
@@ -1133,7 +1133,6 @@ public:
 
 private:
   static constexpr double kYawTolerance{0.15};
-  static constexpr double kRollTolerance{0.15};
   static constexpr double kSettleDuration{0.3};
   tools::CmdTools &cmd_tools_;
   perception::TfAccessor &tf_accessor_;

@@ -3,12 +3,14 @@
 //
 #include "common/tools.h"
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <angles/angles.h>
 
 namespace tools
 {
-  CmdTools::CmdTools(ros::NodeHandle& nh, BT::Blackboard& blackboard) : blackboard_(blackboard)
+  CmdTools::CmdTools(ros::NodeHandle& nh, BT::Blackboard& blackboard, perception::TfAccessor& tf_accessor)
+    : blackboard_(blackboard), tf_accessor_(tf_accessor)
   {
     senders_ = std::make_unique<Senders>();
     ros::NodeHandle chassis_nh(nh, "chassis");
@@ -17,8 +19,23 @@ namespace tools
     senders_->vel_2d_command_sender_ = std::make_unique<rm_common::Vel2DCommandSender>(vel_nh);
     ros::NodeHandle gimbal_nh(nh, "gimbal");
     senders_->gimbal_command_sender_ = std::make_unique<rm_common::GimbalCommandSender>(gimbal_nh);
-    if (!gimbal_nh.getParam("zipped_position", zipped_roll_position_))
-      ROS_ERROR("Gimbal zipped_position no defined (namespace: %s)", gimbal_nh.getNamespace().c_str());
+    if (!gimbal_nh.getParam("zipped_roll_position", zipped_roll_position_))
+      ROS_ERROR("Gimbal zipped_roll_position no defined (namespace: %s)", gimbal_nh.getNamespace().c_str());
+    if (!gimbal_nh.getParam("zipped_pitch_position", zipped_pitch_position_))
+      ROS_ERROR("Gimbal zipped_pitch_position no defined (namespace: %s)", gimbal_nh.getNamespace().c_str());
+    if (!gimbal_nh.getParam("zipped_yaw_position", zipped_yaw_position_))
+      ROS_ERROR("Gimbal zipped_yaw_position no defined (namespace: %s)", gimbal_nh.getNamespace().c_str());
+    if (!gimbal_nh.getParam("zipped_base_yaw_position", zipped_base_yaw_position_))
+      ROS_ERROR("Gimbal zipped_base_yaw_position no defined (namespace: %s)", gimbal_nh.getNamespace().c_str());
+    if (!gimbal_nh.getParam("unzipped_roll_position", unzipped_roll_position_))
+      ROS_ERROR("Gimbal unzipped_position no defined (namespace: %s)", gimbal_nh.getNamespace().c_str());
+    if (!gimbal_nh.getParam("unzipped_pitch_position", unzipped_pitch_position_))
+      ROS_ERROR("Gimbal unzipped_pitch_position no defined (namespace: %s)", gimbal_nh.getNamespace().c_str());
+    if (!gimbal_nh.getParam("unzipped_yaw_position", unzipped_yaw_position_))
+      ROS_ERROR("Gimbal unzipped_yaw_position no defined (namespace: %s)", gimbal_nh.getNamespace().c_str());
+    if (!gimbal_nh.getParam("unzipped_base_yaw_position", unzipped_base_yaw_position_))
+      ROS_ERROR("Gimbal unzipped_base_yaw_position no defined (namespace: %s)", gimbal_nh.getNamespace().c_str());
+    gimbal_nh.param("pose_tolerance", pose_tolerance_, 0.05);
     ros::NodeHandle shooter_nh(nh, "switcher");
     senders_->shooter_command_sender_ = std::make_unique<rm_common::ShooterCommandSender>(shooter_nh);
     dClient_ = std::make_unique<dynamic_reconfigure::Client<global_planner::GlobalPlannerConfig>>(
@@ -32,12 +49,6 @@ namespace tools
     double pitch_angle_max{};
     pitch_nh.getParam("min_pitch_angle", pitch_angle_min);
     pitch_nh.getParam("max_pitch_angle", pitch_angle_max);
-    if (!pitch_nh.getParam("zipped_pitch", zipped_pitch_))
-      ROS_ERROR("CmdTools can not get param named [zipped_pitch]");
-    if (zipped_pitch_ < pitch_angle_min)
-      zipped_pitch_ = pitch_angle_min;
-    if (zipped_pitch_ > pitch_angle_max)
-      zipped_pitch_ = pitch_angle_max;
     ramp_yaw_ = new RampFilter<double>(yaw_acc_, 0.01);
     ramp_pitch_ = new RampFilter<double>(pitch_acc_, 0.01);
     if (!yaw_pid_.init(ros::NodeHandle(yaw_nh, "pid")))
@@ -90,30 +101,63 @@ namespace tools
 
   void CmdTools::sendGimbalTrajTo(double yaw, double pitch)
   {
+    if (getIsZipped() == true)
+    {
+      setRollUnzipped();
+      return;
+    }
     senders_->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::TRAJ);
     senders_->gimbal_command_sender_->setGimbalTrajFrameId("odom");
     senders_->gimbal_command_sender_->setGimbalTraj(yaw, pitch);
     senders_->gimbal_command_sender_->sendCommand(ros::Time::now());
   }
 
-  double CmdTools::getZippedPitch() const
+  void CmdTools::setRollZipped()
   {
-    return zipped_pitch_;
+    senders_->gimbal_command_sender_->setGimbalPose(zipped_pitch_position_, zipped_yaw_position_,
+                                                     zipped_base_yaw_position_, zipped_roll_position_);
+    senders_->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::POSE);
+    senders_->gimbal_command_sender_->sendCommand(ros::Time::now());
+    is_zipped_ = true;
   }
 
-  double CmdTools::getZippedRollPosition() const
+  bool CmdTools::setRollUnzipped()
   {
-    return zipped_roll_position_;
+    senders_->gimbal_command_sender_->setGimbalPose(unzipped_pitch_position_, unzipped_yaw_position_,
+                                                     unzipped_base_yaw_position_, unzipped_roll_position_);
+    senders_->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::POSE);
+    senders_->gimbal_command_sender_->sendCommand(ros::Time::now());
+    try
+    {
+      using frame = perception::TfAccessor::FrameId;
+      double roll_pos{}, pitch_pos{}, yaw_pos{}, base_yaw_pos{}, tmp_roll{}, tmp_pitch{}, tmp_yaw{};
+      quatToRPY(tf_accessor_.getTfTransform(frame::BASE_LINK, frame::BASE_YAW).transform.rotation, tmp_roll, tmp_pitch,
+                base_yaw_pos);
+      quatToRPY(tf_accessor_.getTfTransform(frame::BASE_YAW, frame::ROLL).transform.rotation, roll_pos, tmp_pitch,
+                tmp_yaw);
+      quatToRPY(tf_accessor_.getTfTransform(frame::ROLL, frame::YAW).transform.rotation, tmp_roll, tmp_pitch, yaw_pos);
+      quatToRPY(tf_accessor_.getTfTransform(frame::YAW, frame::PITCH).transform.rotation, tmp_roll, pitch_pos, tmp_yaw);
+
+      if (std::fabs(angles::shortest_angular_distance(roll_pos, unzipped_roll_position_)) < pose_tolerance_ &&
+             std::fabs(angles::shortest_angular_distance(pitch_pos, unzipped_pitch_position_)) < pose_tolerance_ &&
+             std::fabs(angles::shortest_angular_distance(yaw_pos, unzipped_yaw_position_)) < pose_tolerance_ &&
+             std::fabs(angles::shortest_angular_distance(base_yaw_pos, unzipped_base_yaw_position_)) < pose_tolerance_)
+      {
+        is_zipped_ = false;
+        return true;
+      }
+      return false;
+    }
+    catch (const tf2::TransformException& ex)
+    {
+      ROS_WARN_THROTTLE(0.5, "[CmdTools] setRollUnzipped can not get tf: %s", ex.what());
+      return false;
+    }
   }
 
-  bool CmdTools::isRollZipped() const
+  bool CmdTools::getIsZipped()
   {
-    return roll_zipped_;
-  }
-
-  void CmdTools::setRollZipped(bool zipped)
-  {
-    roll_zipped_ = zipped;
+    return is_zipped_;
   }
 
   PlannerTools::PlannerTools(ros::NodeHandle& bt_nh) : ServiceCallerBase<rm_msgs::SetLimitVel>(bt_nh, "/set_limit_vel"),
@@ -931,17 +975,20 @@ namespace tools
   {
     if (zipped == false)
     {
-      cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::TRAJ);
-    }else
-    {
-      cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->pose_base_yaw = 0.0;
-      cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->pose_yaw = 0.0;
-      cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->pose_pitch = 0.0;
-      cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->pose_roll = cmd_tools_.getZippedRollPosition();
-      cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::POSE);
+      if (cmd_tools_.getIsZipped() == true)
+      {
+        cmd_tools_.setRollUnzipped();
+      }
+      else
+      {
+        cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::TRAJ);
+        cmd_tools_.getSenders()->gimbal_command_sender_->sendCommand(ros::Time::now());
+      }
     }
-    cmd_tools_.setRollZipped(zipped);
-    cmd_tools_.getSenders()->gimbal_command_sender_->sendCommand(ros::Time::now());
+    else
+    {
+      cmd_tools_.setRollZipped();
+    }
   }
 
   bool NavigationTools::isPointInPolygon(const geometry_msgs::Point& point,
@@ -1572,7 +1619,7 @@ namespace tools
     try
     {
       pitch2yaw = tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::YAW,
-                                              perception::TfAccessor::FrameId::PITCH); //TODO:需要确认云台括扑
+                                              perception::TfAccessor::FrameId::PITCH);
     }
     catch (tf2::TransformException& ex)
     {
@@ -1582,26 +1629,36 @@ namespace tools
     double roll_temp, pitch, yaw_temp;
     quatToRPY(pitch2yaw.transform.rotation, roll_temp, pitch, yaw_temp);
 
+    ROS_INFO("--------pitch is: %lf----------",pitch);
+
     if (pitch >= max_angle)
     {
       pitch_direct_ = -pitch_inside_vel;
+      ROS_INFO("--------pitch dir is : %lf----------",pitch_direct_);
       if (pitch - max_angle >= breach_threshold)
         pitch_direct_ = -pitch_outside_vel;
     }
     else if (pitch <= min_angel)
     {
       pitch_direct_ = pitch_inside_vel;
+      ROS_INFO("--------pitch dir is : %lf----------",pitch_direct_);
       if (pitch - min_angel <= -breach_threshold)
         pitch_direct_ = pitch_outside_vel;
     }
     else // pitch 在区间内部:保持一个固定方向继续扫,直到碰到边界
     {
       pitch_direct_ = (pitch_direct_ >= 0) ? pitch_inside_vel : -pitch_inside_vel; // 方向取上一次,保速扫
+      ROS_INFO("--------pitch dir is : %lf----------",pitch_direct_);
     }
   }
 
   void GimbalTools::setStackGimbalRate(double scale_yaw, double scale_pitch)
   {
+    if (cmd_tools_.getIsZipped() == true)
+    {
+      cmd_tools_.setRollUnzipped();
+      return;
+    }
     cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::TRAJ);
     cmd_tools_.getSenders()->gimbal_command_sender_->setRate(scale_yaw, scale_pitch);
 
@@ -1623,6 +1680,11 @@ namespace tools
 
   void GimbalTools::setStackGimbalRate()
   {
+    if (cmd_tools_.getIsZipped() == true)
+    {
+      cmd_tools_.setRollUnzipped();
+      return;
+    }
     cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::TRAJ);
     cmd_tools_.getSenders()->gimbal_command_sender_->setRate(yaw_direct_, pitch_direct_);
 
@@ -1706,6 +1768,11 @@ namespace tools
 
   void GimbalTools::setGimbalDirectPoint(geometry_msgs::PointStamped point_of_map)
   {
+    if (cmd_tools_.getIsZipped() == true)
+    {
+      cmd_tools_.setRollUnzipped();
+      return;
+    }
     geometry_msgs::PointStamped point_of_odom;
     geometry_msgs::TransformStamped map2odom;
     map2odom = tf_accessor_.getTfTransform(perception::TfAccessor::FrameId::ODOM, perception::TfAccessor::FrameId::MAP);
@@ -1717,6 +1784,11 @@ namespace tools
 
   void GimbalTools::setStackGimbalTrack()
   {
+    if (cmd_tools_.getIsZipped() == true)
+    {
+      cmd_tools_.setRollUnzipped();
+      return;
+    }
     cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::TRACK);
     // double bullet_speed = union_cmd_sender_->double_barrel_cmd_sender_->getSpeed();
     double bullet_speed = cmd_tools_.getSenders()->shooter_command_sender_->getSpeed();

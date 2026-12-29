@@ -67,14 +67,14 @@ int main(int argc,char * argv[])
   SentryParamLoader sentry_param_loader(bt_nh,blackboard);
 
   perception::Publisher publisher(bt_nh);
-  tools::CmdTools cmd_tools(bt_nh , *blackboard);
+  perception::Subscriber subscriber(bt_nh);
+  perception::TfAccessor tf_accessor(bt_nh,subscriber);
+  tools::CmdTools cmd_tools(bt_nh , *blackboard , tf_accessor);
   tools::PlannerTools planner_tools(bt_nh);
   ROS_INFO("---------------------TEST-----------------------");
   tools::ControllerTools controller_tools(bt_nh);
 
-  perception::Subscriber subscriber(bt_nh);
   tools::MiniMapTools mini_map_tools(*blackboard , publisher , subscriber);
-  perception::TfAccessor tf_accessor(bt_nh,subscriber);
   tools::GimbalTools gimbal_tools(tf_accessor,cmd_tools,bt_nh);
   tools::NavigationTools navigation_tools(*blackboard ,subscriber,tf_accessor,cmd_tools,planner_tools,gimbal_tools,bt_nh);
 
@@ -91,7 +91,7 @@ int main(int argc,char * argv[])
 
   std::filesystem::path root_path(PROJECT_ROOT_DIR);
 
-  std::filesystem::path xml_path = root_path / "config" / "test.xml";
+  std::filesystem::path xml_path = root_path / "config" / "jelly_sentry2.xml";
   std::filesystem::path log_path = root_path / "log" / get_current_time_string().append(".btlog");
 
   std::cout << "Loading XML from: " << xml_path << std::endl;

@@ -93,6 +93,7 @@
         <Action ID="ManualSendChassisCmd" editable="true"/>
         <Action ID="ManualSendGimbalCmd" editable="true"/>
         <Action ID="ManualSendShooterCmd" editable="true"/>
+        <Action ID="ManualTest" editable="true"/>
         <Action ID="OutputRightSwitchState" editable="true">
             <output_port name="state" default="{state}" type="std::string"/>
         </Action>

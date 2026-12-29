@@ -42,53 +42,56 @@
   </BehaviorTree>
 
   <BehaviorTree ID="auto">
-    <ReactiveSequence>
-      <ReactiveIfThenElse>
-        <Inverter>
-          <IsGameInBattle/>
-        </Inverter>
+    <Sequence>
+      <AlignChassis/>
+      <ReactiveSequence>
         <ReactiveIfThenElse>
-          <IsNeedInverseGimbal aim_priority="{aim_priority}"
-                               enemy_invincible_table="{enemy_invincible_table}"
-                               is_track_lock_gimbal="{is_track_lock_gimbal}"
-                               is_mission_lock_gimbal="{is_mission_lock_gimbal}"/>
-          <Parallel failure_count="1"
-                    success_count="-1">
-            <InverseGimbal/>
-            <ChassisSlowGyro slow_gyro_vel_scale="1.4"
-                             slow_gyro_bias="1.7"/>
-            <SetBasePitchZipped zipped="false"/>
-          </Parallel>
-          <Parallel failure_count="1"
-                    success_count="-1">
-            <ChassisSlowGyro slow_gyro_vel_scale="1.4"
-                             slow_gyro_bias="1.7"/>
-            <SetBasePitchZipped zipped="false"/>
-            <YawSlowRound yaw_vel="-3.0"
-                          scan_range_circles="2"
-                          pitch_inside_vel="2.3"
-                          pitch_outside_vel="3.8"
-                          pitch_min="-0.33"
-                          pitch_max="0.01"
-                          breach_thresholds="0.1"/>
-          </Parallel>
+          <Inverter>
+            <IsGameInBattle/>
+          </Inverter>
+          <ReactiveIfThenElse>
+            <IsNeedInverseGimbal aim_priority="{aim_priority}"
+                                 enemy_invincible_table="{enemy_invincible_table}"
+                                 is_track_lock_gimbal="{is_track_lock_gimbal}"
+                                 is_mission_lock_gimbal="{is_mission_lock_gimbal}"/>
+            <Parallel failure_count="1"
+                      success_count="-1">
+              <InverseGimbal/>
+              <ChassisSlowGyro slow_gyro_vel_scale="1.4"
+                               slow_gyro_bias="1.7"/>
+              <SetBasePitchZipped zipped="false"/>
+            </Parallel>
+            <Parallel failure_count="1"
+                      success_count="-1">
+              <ChassisSlowGyro slow_gyro_vel_scale="1.4"
+                               slow_gyro_bias="1.7"/>
+              <SetBasePitchZipped zipped="false"/>
+              <YawSlowRound yaw_vel="-3.0"
+                            scan_range_circles="2"
+                            pitch_inside_vel="2.3"
+                            pitch_outside_vel="3.8"
+                            pitch_min="-0.25"
+                            pitch_max="0.25"
+                            breach_thresholds="0.1"/>
+            </Parallel>
+          </ReactiveIfThenElse>
+          <AlwaysSuccess/>
         </ReactiveIfThenElse>
-        <AlwaysSuccess/>
-      </ReactiveIfThenElse>
-      <ReviveIfDead self_is_weak="{self_is_weak}"
-                    self_weak_until="{self_weak_until}"
-                    need_supply="{need_supply}"
-                    has_revived="{has_revived}"
-                    confirm_respawn="{confirm_respawn}"/>
-      <ReactiveParallel>
-        <SubTree ID="gimbal_behavior"
-                 _autoremap="true"/>
-        <SubTree ID="chassis_behavior"
-                 _autoremap="true"/>
-        <SubTree ID="shooter_behavior"
-                 _autoremap="true"/>
-      </ReactiveParallel>
-    </ReactiveSequence>
+        <ReviveIfDead self_is_weak="{self_is_weak}"
+                      self_weak_until="{self_weak_until}"
+                      need_supply="{need_supply}"
+                      has_revived="{has_revived}"
+                      confirm_respawn="{confirm_respawn}"/>
+        <ReactiveParallel>
+          <SubTree ID="gimbal_behavior"
+                   _autoremap="true"/>
+          <SubTree ID="chassis_behavior"
+                   _autoremap="true"/>
+          <SubTree ID="shooter_behavior"
+                   _autoremap="true"/>
+        </ReactiveParallel>
+      </ReactiveSequence>
+    </Sequence>
   </BehaviorTree>
 
   <BehaviorTree ID="chase">

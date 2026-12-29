@@ -336,22 +336,21 @@ namespace gimbal
     BT::NodeStatus onRunning() override
     {
       zipped_ = getInput<bool>("zipped").value();
-      cmd_tools_.setRollZipped(zipped_);
       if (zipped_)
       {
-        cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->pose_base_yaw = 0.0;
-        cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->pose_yaw = 0.0;
-        cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->pose_pitch = 0.0;
-        cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->pose_roll = cmd_tools_.getZippedRollPosition();
-        cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::POSE);
+        cmd_tools_.setRollZipped();
+      }
+      else if (cmd_tools_.getIsZipped() == true)
+      {
+        cmd_tools_.setRollUnzipped();
       }
       else
       {
         cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->rate_yaw = 0.0;
         cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->rate_pitch = 0.0;
         cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::RATE);
+        cmd_tools_.getSenders()->gimbal_command_sender_->sendCommand(ros::Time::now());
       }
-      cmd_tools_.getSenders()->gimbal_command_sender_->sendCommand(ros::Time::now());
 
       double current_yaw = 0.0;
       try

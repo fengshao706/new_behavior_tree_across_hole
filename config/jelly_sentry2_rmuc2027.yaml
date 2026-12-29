@@ -350,11 +350,11 @@ rm_behavior_tree:
       - [ 50.0,99.0 ]
     accel_z:
       - [ 50.0,99.0 ]
-    max_power_limit: 350.0
-    safety_power: 350.0
-    burst_power: 170 #---------
+    max_power_limit: 200.0
+    safety_power: 200.0
+    burst_power: 200 #---------
     extra_power: 0 #--------
-    standard_power: 350.0
+    standard_power: 200.0
     disable_cap_gyro_threshold: 0.1
     enable_cap_gyro_threshold: 0.2
     disable_use_cap_threshold: 0.1
@@ -371,11 +371,11 @@ rm_behavior_tree:
     topic: "/cmd_vel"
     power_limit_topic: "/cmd_chassis"
     max_linear_x:
-      - [ 150.0,3.14 ]
+      - [ 150.0,4.5 ]
     max_linear_y:
-      - [ 150.0,3.14 ]
+      - [ 150.0,4.5 ]
     max_angular_z:
-      - [ 150.0,6.7 ]
+      - [ 150.0,4.5 ]
     gyro_move_reduction: 1.0
     gyro_rotate_reduction: 0.7
     still_gyro_vel: 5.0
@@ -385,8 +385,15 @@ rm_behavior_tree:
     max_yaw_vel: 4.0
     max_pitch_vel: 1.0
     track_timeout: 0.5
-    zipped_position: 1.5
-    unzipped_position: 0.0
+    pose_tolerance: 0.13
+    zipped_roll_position: 1.54
+    zipped_pitch_position: 0.269
+    zipped_yaw_position: 0.0
+    zipped_base_yaw_position: 0.0
+    unzipped_roll_position: 0.0
+    unzipped_pitch_position: 0.269
+    unzipped_yaw_position: 0.0
+    unzipped_base_yaw_position: 0.0
     target_cost_function:
       k_pos: 1.0
       k_vel: 1.0
@@ -400,11 +407,11 @@ rm_behavior_tree:
     track_armor_error_tolerance: 0.12
     track_buff_error_tolerance: 0.05
     speed_30m_per_speed: 23.5
-    wheel_speed_30: 720.0
+    wheel_speed_30: 900.0
     speed_oscillation: 1.0
     max_track_target_vel: 12.0
     heat_limit:
-      low_shoot_frequency: 5
+      low_shoot_frequency: 1
       high_shoot_frequency: 16
       burst_shoot_frequency: 20
       minimal_shoot_frequency: 1.25

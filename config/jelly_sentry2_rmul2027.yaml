@@ -355,7 +355,7 @@ rm_behavior_tree:
     max_yaw_vel: 4.0
     max_pitch_vel: 1.0
     track_timeout: 0.5
-    zipped_position: 1.5
+    zipped_position: 1.45
     unzipped_position: 0.0
     target_cost_function:
       k_pos: 1.0

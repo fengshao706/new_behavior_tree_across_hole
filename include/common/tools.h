@@ -104,7 +104,7 @@ namespace tools
       std::unique_ptr<rm_common::Vel2DCommandSender> vel_2d_command_sender_;
     };
 
-    CmdTools(ros::NodeHandle& nh, BT::Blackboard& blackboard);
+    CmdTools(ros::NodeHandle& nh, BT::Blackboard& blackboard, perception::TfAccessor& tf_accessor);
 
     Senders* getSenders() const;
 
@@ -126,15 +126,11 @@ namespace tools
      * **/
     void sendGimbalTrajTo(double yaw, double pitch);
 
-    /**@brief 折叠姿态的 pitch 目标值(来自 pitch/zipped_pitch)
-     * **/
-    [[nodiscard]] double getZippedPitch() const;
+    void setRollZipped();
 
-    [[nodiscard]] double getZippedRollPosition() const;
+    bool setRollUnzipped();
 
-    [[nodiscard]] bool isRollZipped() const;
-
-    void setRollZipped(bool zipped);
+    [[nodiscard]]bool getIsZipped();
 
   private:
     std::unique_ptr<Senders> senders_;
@@ -151,9 +147,11 @@ namespace tools
     int last_neutral_cost_, last_lethal_cost_, default_neutral_cost_, default_lethal_cost_;
 
     BT::Blackboard& blackboard_;
-    double zipped_pitch_{0.0};
-    double zipped_roll_position_{0.0};
-    bool roll_zipped_{false};
+    perception::TfAccessor& tf_accessor_;
+    double zipped_roll_position_{}, zipped_pitch_position_{}, zipped_yaw_position_{}, zipped_base_yaw_position_{};
+    double unzipped_roll_position_{}, unzipped_pitch_position_{}, unzipped_yaw_position_{}, unzipped_base_yaw_position_{};
+    double pose_tolerance_{0.05};
+    bool is_zipped_{false};
     //  std::deque<std::pair<geometry_msgs::PoseStamped, geometry_msgs::PoseStamped>> goal_deque;
   };
 

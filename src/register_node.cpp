@@ -708,6 +708,15 @@ namespace register_node
         return std::make_unique<UpdateEnemyInvincibleState>(
           name, config, enemy_hp_state_tracker , subscriber);
       });
+
+    factory.registerBuilder<manual::ManualTest>(
+      "ManualTest",
+      [&cmd_tools , &subscriber](
+      const std::string& name, const BT::NodeConfig& config)
+      {
+        return std::make_unique<manual::ManualTest>(
+          name, config, cmd_tools , subscriber);
+      });
   }
 }
 

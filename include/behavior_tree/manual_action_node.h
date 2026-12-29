@@ -115,16 +115,14 @@ namespace manual
       using frame = perception::TfAccessor::FrameId;
       if (subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.s_l == rm_msgs::DbusData::DOWN)
       {
-        cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->pose_pitch = 0.0;
-        cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->pose_yaw = 0.0;
-        cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->pose_base_yaw = 0.0;
-        cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->pose_roll = cmd_tools_.getZippedRollPosition();
-        cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::POSE);
-        cmd_tools_.getSenders()->gimbal_command_sender_->sendCommand(ros::Time::now());
-        cmd_tools_.setRollZipped(true);
+        cmd_tools_.setRollZipped();
         return BT::NodeStatus::RUNNING;
       }
-      cmd_tools_.setRollZipped(false);
+      if (cmd_tools_.getIsZipped() == true)
+      {
+        cmd_tools_.setRollUnzipped();
+        return BT::NodeStatus::RUNNING;
+      }
       geometry_msgs::TransformStamped pitch2yaw;
       try
       {
@@ -134,17 +132,11 @@ namespace manual
       {
         ROS_WARN_THROTTLE(0.5, "%s", ex.what());
       }
-      double roll_temp, pitch, yaw_temp;
-      quatToRPY(pitch2yaw.transform.rotation, roll_temp, pitch, yaw_temp);
 
       ros::Time time = ros::Time::now();
       if (subscriber_.msgGetter<rm_msgs::TrackData>(perception::Subscriber::TopicId::TRACK_DATA).message.id == 0 || subscriber_.msgGetter<rm_msgs::ShootCmd>(perception::Subscriber::TopicId::SHOOT_CMD).message.mode == rm_msgs::ShootCmd::STOP)
       {
-        double scale_pitch = 0.0;
-        if (!cmd_tools_.isRollZipped())
-        {
-          scale_pitch = -subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_l_y;
-        }
+        double scale_pitch = -subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_l_y;
         cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::RATE);
         cmd_tools_.getSenders()->gimbal_command_sender_->setRate(-subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.ch_l_x, scale_pitch);
         if (cmd_tools_.getSenders()->gimbal_command_sender_->getMsg()->mode == rm_msgs::GimbalCmd::RATE)
@@ -222,6 +214,90 @@ namespace manual
 
     void onHalted() override
     {
+      cmd_tools_.getSenders()->shooter_command_sender_->setZero();
+    }
+
+  private:
+    tools::CmdTools &cmd_tools_;
+    perception::Subscriber &subscriber_;
+    ros::Time last_time_{};
+  };
+
+  class ManualTest : public BT::StatefulActionNode
+  {
+  public:
+    ManualTest(const std::string &name, const BT::NodeConfig &config, tools::CmdTools &cmd_tools, perception::Subscriber &subscriber) : StatefulActionNode(name,config), cmd_tools_(cmd_tools), subscriber_(subscriber)
+    {
+
+    }
+
+    BT::NodeStatus onStart() override
+    {
+      onRunning();
+      return BT::NodeStatus::RUNNING;
+    }
+
+    BT::NodeStatus onRunning() override
+    {
+      using topic_id =  perception::Subscriber::TopicId;
+      cmd_tools_.getSenders()->chassis_command_sender_->setZero();
+      ros::Time time = ros::Time::now();
+      if (cmd_tools_.getIsZipped() == true)
+      {
+        cmd_tools_.setRollUnzipped();
+        return BT::NodeStatus::RUNNING;
+      }
+      if (subscriber_.msgGetter<rm_msgs::TrackData>(perception::Subscriber::TopicId::TRACK_DATA).message.id == 0 || subscriber_.msgGetter<rm_msgs::DbusData>(topic_id::DBUS_DATA).message.s_l == rm_msgs::DbusData::DOWN)
+      {
+        double scale_pitch = 0.0 , scale_yaw = 0.0;
+        scale_pitch = -subscriber_.msgGetter<rm_msgs::DbusData>(topic_id::DBUS_DATA).message.ch_l_y;
+        scale_yaw = -subscriber_.msgGetter<rm_msgs::DbusData>(topic_id::DBUS_DATA).message.ch_l_x;
+
+        cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::RATE);
+        cmd_tools_.getSenders()->gimbal_command_sender_->setRate(scale_yaw, scale_pitch);
+      }
+      else
+      {
+        cmd_tools_.getSenders()->gimbal_command_sender_->setMode(rm_msgs::GimbalCmd::TRACK);
+        cmd_tools_.getSenders()->gimbal_command_sender_->setBulletSpeed(
+          cmd_tools_.getSenders()->shooter_command_sender_->getSpeed());
+      }
+      cmd_tools_.getSenders()->gimbal_command_sender_->sendCommand(ros::Time::now());
+
+      if (subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.s_l == rm_msgs::DbusData::UP)
+      {
+        if (ros::Time::now() - last_time_ > ros::Duration(0.5))
+        {
+          cmd_tools_.getSenders()->shooter_command_sender_->setShootFrequency(rm_common::HeatLimit::LOW);
+        }
+        else
+        {
+          cmd_tools_.getSenders()->shooter_command_sender_->setShootFrequency(rm_common::HeatLimit::MINIMAL);
+        }
+        cmd_tools_.getSenders()->shooter_command_sender_->setMode(rm_msgs::ShootCmd::PUSH);
+      }
+      else
+      {
+        last_time_ = ros::Time::now();
+        if (subscriber_.msgGetter<rm_msgs::DbusData>(perception::Subscriber::TopicId::DBUS_DATA).message.s_l == rm_msgs::DbusData::MID)
+        {
+          cmd_tools_.getSenders()->shooter_command_sender_->setMode(rm_msgs::ShootCmd::READY);
+        }
+        else
+        {
+          cmd_tools_.getSenders()->shooter_command_sender_->setMode(rm_msgs::ShootCmd::STOP);
+        }
+
+      }
+      cmd_tools_.getSenders()->shooter_command_sender_->checkError(ros::Time::now());
+      ROS_INFO("send_command");
+      cmd_tools_.getSenders()->shooter_command_sender_->sendCommand(ros::Time::now());
+      return BT::NodeStatus::RUNNING;
+    }
+
+    void onHalted() override
+    {
+      cmd_tools_.getSenders()->gimbal_command_sender_->setZero();
       cmd_tools_.getSenders()->shooter_command_sender_->setZero();
     }
 
